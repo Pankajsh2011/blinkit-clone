@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: delivery-service
+  namespace: blinkit
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: delivery-service }
+  template:
+    metadata:
+      labels: { app: delivery-service }
+    spec:
+      containers:
+        - name: delivery-service
+          image: your-registry/blinkit-delivery-service:latest
+          ports: [{ containerPort: 8005 }]
+          envFrom:
+            - configMapRef: { name: blinkit-config }
+            - secretRef: { name: blinkit-secrets }
+          readinessProbe:
+            httpGet: { path: /health, port: 8005 }
+            initialDelaySeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8005 }
+            initialDelaySeconds: 15
+          resources:
+            requests: { cpu: "100m", memory: "128Mi" }
+            limits: { cpu: "500m", memory: "512Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: delivery-service
+  namespace: blinkit
+spec:
+  selector: { app: delivery-service }
+  ports:
+    - port: 8005
+      targetPort: 8005
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: delivery-service-hpa
+  namespace: blinkit
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: delivery-service
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
