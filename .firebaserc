@@ -1,0 +1,20 @@
+{
+  "projects": {
+    "default": "YOUR_FIREBASE_PROJECT_ID"
+  },
+  "targets": {
+    "YOUR_FIREBASE_PROJECT_ID": {
+      "hosting": {
+        "customer-app": [
+          "YOUR_CUSTOMER_SITE_ID"
+        ],
+        "admin-dashboard": [
+          "YOUR_ADMIN_SITE_ID"
+        ],
+        "delivery-app": [
+          "YOUR_DELIVERY_SITE_ID"
+        ]
+      }
+    }
+  }
+}

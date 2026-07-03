@@ -1,0 +1,43 @@
+name: Deploy to Firebase Hosting
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          
+      - name: Build Customer App
+        run: |
+          cd frontend/customer-app
+          npm install
+          npm run build
+          
+      - name: Build Admin Dashboard
+        run: |
+          cd frontend/admin-dashboard
+          npm install
+          npm run build
+          
+      - name: Build Delivery App
+        run: |
+          cd frontend/delivery-app
+          npm install
+          npm run build
+          
+      - name: Deploy to Firebase
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: '${{ secrets.GITHUB_TOKEN }}'
+          firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
+          projectId: clinkitapp-ca42d
+          channelId: live
