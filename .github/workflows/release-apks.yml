@@ -26,11 +26,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android 36 SDK Platform
-        run: yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" || true
+        run: |
+          SDK_MGR=$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")
+          yes | "$SDK_MGR" --licenses || true
+          yes | "$SDK_MGR" "platforms;android-36" "build-tools;36.0.0" || true
 
       - name: Build Customer App APK
         run: |
