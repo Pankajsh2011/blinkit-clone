@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
-import { api } from '../lib/api.js'
+import { getCategories, getProducts, getStoreSettings, getNearestStore } from '../lib/api.js'
 import ProductCard from '../components/ProductCard.jsx'
+import { useCart } from '../context/CartContext.jsx'
 
 export default function Home() {
   const [categories, setCategories] = useState([])
@@ -8,54 +9,436 @@ export default function Home() {
   const [products, setProducts] = useState([])
   const [search, setSearch] = useState('')
   const [error, setError] = useState(null)
+  const [storeSettings, setStoreSettings] = useState(null)
+  const [activeStoreId, setActiveStoreId] = useState(null)
+
+  const [selectedProduct, setSelectedProduct] = useState(null)
+  const [modalUnitIdx, setModalUnitIdx] = useState(0)
+  const [modalCuttingPref, setModalCuttingPref] = useState('Whole (No Cut)')
 
   useEffect(() => {
-    api.categories().then(setCategories).catch((e) => setError(e.message))
+    getCategories().then(setCategories).catch((e) => setError(e.message))
+    getStoreSettings().then(setStoreSettings).catch(() => {})
+    try {
+      const savedLoc = JSON.parse(localStorage.getItem('freshtokry_location') || 'null')
+      getNearestStore(savedLoc?.lat || 29.1492, savedLoc?.lng || 75.7217)
+        .then((store) => { if (store?.id) setActiveStoreId(store.id) })
+        .catch(() => {})
+    } catch {
+      getNearestStore(29.1492, 75.7217).then((store) => { if (store?.id) setActiveStoreId(store.id) }).catch(() => {})
+    }
   }, [])
 
   useEffect(() => {
-    api.products(activeCategory, search).then(setProducts).catch((e) => setError(e.message))
-  }, [activeCategory, search])
+    getProducts(activeCategory, search, activeStoreId).then(setProducts).catch((e) => setError(e.message))
+  }, [activeCategory, search, activeStoreId])
+
+  function openProductDetails(p) {
+    setSelectedProduct(p)
+    setModalUnitIdx(0)
+    setModalCuttingPref('Whole (No Cut)')
+    window.history.pushState({ modal: 'product-details', productId: p.id }, '')
+  }
+
+  function closeProductDetails() {
+    if (selectedProduct) {
+      setSelectedProduct(null)
+      if (window.history.state?.modal === 'product-details') {
+        window.history.back()
+      }
+    }
+  }
+
+  useEffect(() => {
+    function handlePopState(e) {
+      if (selectedProduct) {
+        setSelectedProduct(null)
+      }
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [selectedProduct])
 
   return (
     <div>
-      <div className="bg-forest rounded-xl2 p-6 mb-6 text-cream">
-        <h1 className="text-2xl font-bold mb-1">Groceries at your door in 12 minutes</h1>
-        <p className="text-cream/70 text-sm mb-4">Fresh produce, dairy, snacks &amp; more from your nearest dark store.</p>
+      <div className="bg-forest rounded-xl2 p-6 mb-6 text-cream relative shadow-sm">
+        <div className="flex items-center gap-3.5 mb-3">
+          <img src="/logo.png" alt="FreshTokry" className="w-14 h-14 rounded-full bg-white object-contain p-0.5 shadow-md flex-shrink-0" />
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold leading-tight">FreshTokry</h1>
+            <p className="text-mango text-xs font-semibold">Fresh Vegis &amp; Groceries in 10 Minutes</p>
+          </div>
+        </div>
+        <p className="text-cream/80 text-xs sm:text-sm mb-4">Fresh vegetables, fruits, dairy, snacks &amp; daily essentials from your nearest dark store.</p>
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search for atta, milk, chips..."
-          className="w-full rounded-lg px-4 py-2.5 text-ink text-sm outline-none"
+          placeholder="Search for vegetables, fruits, atta, milk, chips..."
+          className="w-full rounded-xl px-4 py-3 text-ink text-sm outline-none shadow-sm"
         />
       </div>
 
-      {error && <p className="text-red-600 text-sm mb-4">{error} — is the API gateway running on :8000?</p>}
+      {error && <p className="text-red-600 text-sm mb-4">{error}</p>}
 
-      <div className="flex gap-2 overflow-x-auto pb-2 mb-4">
-        <button
-          onClick={() => setActiveCategory(null)}
-          className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap border ${!activeCategory ? 'bg-forest text-cream border-forest' : 'border-ink/20 text-ink/70'}`}
-        >
-          All
-        </button>
-        {categories.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => setActiveCategory(c.id)}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium whitespace-nowrap border ${activeCategory === c.id ? 'bg-forest text-cream border-forest' : 'border-ink/20 text-ink/70'}`}
-          >
-            {c.name}
-          </button>
+      {!activeCategory && !search && (
+        <div className="mb-8">
+          <h2 className="font-bold text-xl mb-4 text-ink">Shop by Category</h2>
+          <div className="flex overflow-x-auto gap-4 pb-4 hide-scrollbar -mx-4 px-4 snap-x">
+            {categories.map((c) => {
+              const n = c.name.toLowerCase()
+              let emoji = '🛍️'
+              if (n.includes('fruit') || n.includes('veg')) emoji = '🍎'
+              else if (n.includes('dairy') || n.includes('milk') || n.includes('egg')) emoji = '🥛'
+              else if (n.includes('snack') || n.includes('chip') || n.includes('munch')) emoji = '🥨'
+              else if (n.includes('sweet') || n.includes('candy') || n.includes('choc')) emoji = '🍫'
+              else if (n.includes('paan')) emoji = '🍃'
+              else if (n.includes('drink') || n.includes('juice') || n.includes('cold') || n.includes('water')) emoji = '🥤'
+              else if (n.includes('bakery') || n.includes('bread') || n.includes('biscuit')) emoji = '🥐'
+              else if (n.includes('meat') || n.includes('chicken') || n.includes('fish')) emoji = '🥩'
+              else if (n.includes('pet')) emoji = '🐕'
+              else if (n.includes('pharmacy') || n.includes('medicine') || n.includes('health')) emoji = '💊'
+              else if (n.includes('tea') || n.includes('coffee')) emoji = '☕'
+              else if (n.includes('atta') || n.includes('rice') || n.includes('dal') || n.includes('grocery')) emoji = '🌾'
+              else if (n.includes('personal') || n.includes('care') || n.includes('bath')) emoji = '🧴'
+              else if (n.includes('clean') || n.includes('wash')) emoji = '🧽'
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => setActiveCategory(c.id)}
+                  className="flex flex-col items-center group flex-shrink-0 w-20 snap-start"
+                >
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 mb-2 bg-slate-50 group-hover:bg-slate-100 rounded-2xl flex items-center justify-center text-3xl sm:text-4xl transition-colors shadow-sm">
+                    {emoji}
+                  </div>
+                  <span className="text-[10px] sm:text-xs font-semibold text-center text-ink/80 leading-tight line-clamp-2 px-1">
+                    {c.name}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {(activeCategory || search) && (
+        <div className="flex items-center gap-3 mb-5">
+           <button onClick={() => { setActiveCategory(null); setSearch(''); }} className="text-xs bg-ink/10 hover:bg-ink/20 transition-colors px-3 py-1.5 rounded-full font-bold">← Back</button>
+           <h2 className="font-bold text-lg">
+             {search ? `Search results for "${search}"` : categories.find(c => c.id === activeCategory)?.name}
+           </h2>
+        </div>
+      )}
+
+      {(!activeCategory && !search) && (
+        <h2 className="font-bold text-xl mb-4 text-ink">All Products</h2>
+      )}
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+        {products.map((p) => (
+          <ProductCard
+            key={p.id}
+            product={p}
+            defaultCuttingFee={Number(storeSettings?.cuttingCharge ?? 10)}
+            onClick={() => openProductDetails(p)}
+          />
         ))}
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-        {products.map((p) => <ProductCard key={p.id} product={p} />)}
         {products.length === 0 && !error && (
-          <p className="col-span-full text-center text-ink/50 text-sm py-10">No products yet — add some via the admin dashboard.</p>
+          <p className="col-span-full text-center text-ink/50 text-sm py-10">No products found.</p>
         )}
       </div>
+
+      {/* 🌟 ENHANCED PRODUCT DETAILS MODAL (Safe for Mobile Back button & Full Details) */}
+      {selectedProduct && (
+        <div 
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 backdrop-blur-xs transition-opacity" 
+          onClick={closeProductDetails}
+        >
+          <div 
+            className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl overflow-hidden shadow-2xl animate-in slide-in-from-bottom-full sm:slide-in-from-bottom-0 sm:zoom-in-95 duration-200 max-h-[90vh] flex flex-col" 
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Top Navigation Bar with Back & Close */}
+            <div className="flex items-center justify-between px-4 py-3 border-b border-ink/10 bg-slate-50 sticky top-0 z-10">
+              <button 
+                type="button"
+                onClick={closeProductDetails}
+                data-modal-close="true"
+                className="flex items-center gap-1.5 text-xs font-bold text-ink/80 hover:text-ink bg-white px-3 py-1.5 rounded-full border border-ink/15 shadow-2xs"
+              >
+                <span>←</span> Back
+              </button>
+              <span className="text-xs font-semibold text-ink/50 uppercase tracking-wider">Product Details</span>
+              <button 
+                type="button"
+                onClick={closeProductDetails}
+                data-modal-close="true"
+                className="w-7 h-7 rounded-full bg-white hover:bg-slate-200 border border-ink/15 text-xs font-bold flex items-center justify-center text-ink/70"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Scrollable Content */}
+            <div className="overflow-y-auto p-5 space-y-4">
+              {/* Product Photo Box with Discount Tag */}
+              <div className="relative aspect-square sm:aspect-video max-h-72 bg-slate-50 rounded-2xl flex items-center justify-center p-6 border border-ink/5 overflow-hidden">
+                {selectedProduct.imageUrl || selectedProduct.image_url ? (
+                  <img 
+                    src={selectedProduct.imageUrl || selectedProduct.image_url} 
+                    alt={selectedProduct.name} 
+                    className="w-full h-full object-contain drop-shadow-sm transition-transform hover:scale-105 duration-300" 
+                  />
+                ) : (
+                  <span className="text-8xl">🛒</span>
+                )}
+                {selectedProduct.mrp > (selectedProduct.sellingPrice ?? selectedProduct.selling_price) && (
+                  <span className="absolute top-3 left-3 bg-forest text-cream text-xs font-bold px-2.5 py-1 rounded-full shadow-sm">
+                    {Math.round(100 * (selectedProduct.mrp - (selectedProduct.sellingPrice ?? selectedProduct.selling_price)) / selectedProduct.mrp)}% OFF
+                  </span>
+                )}
+              </div>
+
+              {/* Title & Unit */}
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <h2 className="text-xl font-bold text-ink leading-tight">{selectedProduct.name}</h2>
+                  <span className="bg-mango/20 text-forest text-xs font-bold px-2.5 py-1 rounded-full whitespace-nowrap">
+                    {selectedProduct.unit || '1 pc'}
+                  </span>
+                </div>
+                <p className="text-xs text-ink/50 mt-1 flex items-center gap-2">
+                  <span>⚡ Fast 10-Minute Delivery</span>
+                  <span>•</span>
+                  {selectedProduct.inStock === false ? (
+                    <span className="text-red-600 font-bold">❌ Out of Stock</span>
+                  ) : (
+                    <span className="text-green-700 font-semibold">Fresh Stock</span>
+                  )}
+                </p>
+              </div>
+
+              {/* 🌟 1. SELECT PACK SIZE / WEIGHT (g / kg / pc) */}
+              {(() => {
+                const baseP = selectedProduct.sellingPrice ?? selectedProduct.selling_price ?? 0
+                const baseM = selectedProduct.mrp ?? baseP
+                const baseU = selectedProduct.unit || '1 pc'
+                let opts = []
+                if (selectedProduct.variants && Array.isArray(selectedProduct.variants) && selectedProduct.variants.length > 0) {
+                  opts = selectedProduct.variants.map(v => ({ unit: v.unit, price: Number(v.price), mrp: Number(v.mrp || v.price) }))
+                } else {
+                  const match = (baseU || '').toLowerCase().trim().match(/^([\d\.]+)\s*(g|kg|pc|pack|dozen|l|ml)/i)
+                  if (match) {
+                    const num = parseFloat(match[1]) || 1
+                    const type = match[2].toLowerCase()
+                    if (type === 'g' || type === 'kg') {
+                      const grams = type === 'kg' ? num * 1000 : num
+                      const ppg = baseP / grams
+                      const mpg = baseM / grams
+                      opts = [
+                        { unit: '250 g', price: Math.max(1, Math.round(ppg * 250)), mrp: Math.max(1, Math.round(mpg * 250)) },
+                        { unit: '500 g', price: Math.max(1, Math.round(ppg * 500)), mrp: Math.max(1, Math.round(mpg * 500)) },
+                        { unit: '1 kg', price: Math.max(1, Math.round(ppg * 1000)), mrp: Math.max(1, Math.round(mpg * 1000)) }
+                      ]
+                    } else if (type === 'pc') {
+                      opts = [
+                        { unit: '1 pc', price: baseP, mrp: baseM },
+                        { unit: '2 pcs', price: Math.round(baseP * 1.9), mrp: Math.round(baseM * 2) }
+                      ]
+                    }
+                  }
+                  if (opts.length === 0) opts = [{ unit: baseU, price: baseP, mrp: baseM }]
+                }
+
+                const currentOpt = opts[modalUnitIdx] || opts[0]
+                const curPrice = currentOpt.price
+                const curMrp = currentOpt.mrp
+                const savings = curMrp > curPrice ? curMrp - curPrice : 0
+
+                return (
+                  <div className="space-y-4">
+                    {/* Unit Options Selector */}
+                    <div>
+                      <p className="text-xs font-bold text-ink mb-1.5 flex items-center justify-between">
+                        <span>Select Size / Quantity (वजन चुनें):</span>
+                        <span className="text-[11px] text-forest font-semibold">{currentOpt.unit} selected</span>
+                      </p>
+                      <div className="grid grid-cols-3 gap-2">
+                        {opts.map((o, idx) => (
+                          <button
+                            key={o.unit}
+                            type="button"
+                            onClick={() => setModalUnitIdx(idx)}
+                            className={`p-2 rounded-xl border text-center transition-all ${
+                              modalUnitIdx === idx
+                                ? 'bg-forest text-cream border-forest shadow-sm ring-2 ring-forest/30 scale-102 font-bold'
+                                : 'bg-slate-50 text-ink border-ink/15 hover:bg-slate-100 font-semibold'
+                            }`}
+                          >
+                            <span className="block text-xs">{o.unit}</span>
+                            <span className="block text-[11px] mt-0.5 opacity-90">₹{o.price}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 🌟 2. ON-DEMAND CUSTOM VEGETABLE CUTTING OPTION */}
+                    {(selectedProduct.allowCutting || selectedProduct.categoryId === 'veg' || selectedProduct.name?.toLowerCase().match(/bhindi|palak|tamatar|aloo|pyaaz|gajar|matar|lauki|kheera|gobhi|shimla|paneer|onion|potato|tomato|vegetable|sabzi/)) && (
+                      <div className="bg-emerald-50/70 p-3 rounded-2xl border border-emerald-200 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+                            <span>🔪</span> On-Demand Custom Vegetable Cutting
+                          </p>
+                          <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded-full border border-emerald-300">
+                            {selectedProduct.cuttingPrice !== undefined && selectedProduct.cuttingPrice !== null && !isNaN(Number(selectedProduct.cuttingPrice))
+                              ? (Number(selectedProduct.cuttingPrice) === 0 ? 'FREE Prep' : `+₹${selectedProduct.cuttingPrice} Prep Fee`)
+                              : (Number(storeSettings?.cuttingCharge ?? 10) === 0 ? 'FREE Prep' : `+₹${Number(storeSettings?.cuttingCharge ?? 10)} Prep Fee`)}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-emerald-900/70">
+                          Aapki pasand ke anusaar taaza kaat kar hygiene pack kiya jayega:
+                        </p>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1">
+                          {[
+                            { label: 'Whole (No Cut)', sub: 'बिना कटी' },
+                            { label: 'Chopped', sub: 'बारीक कटी' },
+                            { label: 'Sliced', sub: 'गोल स्लाइस' },
+                            { label: 'Diced', sub: 'क्यूब्स' },
+                            { label: 'Peeled', sub: 'छिला हुआ' }
+                          ].map(cut => (
+                            <button
+                              key={cut.label}
+                              type="button"
+                              onClick={() => setModalCuttingPref(cut.label)}
+                              className={`p-1.5 rounded-lg border text-left transition-all ${
+                                modalCuttingPref === cut.label
+                                  ? 'bg-emerald-700 text-white border-emerald-700 shadow-2xs font-bold'
+                                  : 'bg-white text-ink/80 border-emerald-200 hover:bg-emerald-100/50'
+                              }`}
+                            >
+                              <span className="block text-xs leading-none">{cut.label}</span>
+                              <span className="block text-[9px] mt-0.5 opacity-80">{cut.sub}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Price & Add to Cart Action */}
+                    <div className="bg-slate-50 p-4 rounded-2xl border border-ink/10 flex items-center justify-between">
+                      <div>
+                        <p className="text-[10px] text-ink/50 font-bold uppercase tracking-wider">
+                          Special Price ({currentOpt.unit})
+                        </p>
+                        <div className="flex items-baseline gap-2 mt-0.5">
+                          <span className="font-extrabold text-2xl text-ink">
+                            ₹{curPrice}
+                          </span>
+                          {savings > 0 && (
+                            <span className="text-sm text-ink/40 line-through">
+                              ₹{curMrp}
+                            </span>
+                          )}
+                        </div>
+                        {savings > 0 && (
+                          <p className="text-[11px] text-green-700 font-bold mt-0.5">
+                            You save ₹{savings}
+                          </p>
+                        )}
+                      </div>
+                      
+                      <ProductModalAddButton 
+                        product={selectedProduct} 
+                        selectedUnit={currentOpt.unit} 
+                        selectedPrice={curPrice}
+                        cuttingPreference={modalCuttingPref}
+                        cuttingFee={selectedProduct.cuttingPrice !== undefined && selectedProduct.cuttingPrice !== null && !isNaN(Number(selectedProduct.cuttingPrice)) ? Math.max(0, Number(selectedProduct.cuttingPrice)) : Number(storeSettings?.cuttingCharge ?? 10)}
+                      />
+                    </div>
+                  </div>
+                )
+              })()}
+
+              {/* Trust Badges */}
+              <div className="grid grid-cols-3 gap-2 py-2 border-y border-ink/10 text-center">
+                <div className="p-2 bg-slate-50/60 rounded-xl">
+                  <span className="text-lg block">🌿</span>
+                  <span className="text-[10px] font-bold text-ink/80 block mt-0.5">100% Fresh</span>
+                </div>
+                <div className="p-2 bg-slate-50/60 rounded-xl">
+                  <span className="text-lg block">⚡</span>
+                  <span className="text-[10px] font-bold text-ink/80 block mt-0.5">10 Min Delivery</span>
+                </div>
+                <div className="p-2 bg-slate-50/60 rounded-xl">
+                  <span className="text-lg block">🛡️</span>
+                  <span className="text-[10px] font-bold text-ink/80 block mt-0.5">Quality Assured</span>
+                </div>
+              </div>
+
+              {/* Product Description */}
+              {selectedProduct.description ? (
+                <div>
+                  <h3 className="font-bold text-sm mb-1.5 text-ink">Product Details &amp; Specifications</h3>
+                  <p className="text-xs sm:text-sm text-ink/70 leading-relaxed bg-slate-50 p-3.5 rounded-xl border border-ink/5 whitespace-pre-line">
+                    {selectedProduct.description}
+                  </p>
+                </div>
+              ) : (
+                <div className="text-xs text-ink/50 bg-slate-50 p-3 rounded-xl">
+                  High quality, farm-fresh {selectedProduct.name} carefully packed and delivered straight to your doorstep within minutes.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ProductModalAddButton({ product, selectedUnit, selectedPrice, cuttingPreference, cuttingFee = 10 }) {
+  const { items, addItem, decrementItem } = useCart()
+  if (product.inStock === false) {
+    return (
+      <button
+        disabled
+        className="text-sm font-bold bg-red-100 text-red-700 border border-red-200 rounded-xl px-5 py-3 cursor-not-allowed"
+      >
+        OUT OF STOCK
+      </button>
+    )
+  }
+  const inCart = items.find((i) => 
+    i.product_id === product.id && 
+    i.unit === selectedUnit && 
+    (cuttingPreference ? (i.cuttingPreference === cuttingPreference || (!i.cuttingPreference && cuttingPreference === 'Whole (No Cut)')) : true)
+  )
+  
+  if (!inCart) {
+    return (
+      <button
+        onClick={() => addItem(product, selectedUnit, selectedPrice, cuttingPreference, cuttingFee)}
+        className="text-sm font-bold bg-forest text-cream rounded-xl px-6 py-3 hover:opacity-90 active:scale-95 transition-all shadow-sm"
+      >
+        ADD TO CART
+      </button>
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-3 bg-forest text-cream rounded-xl px-4 py-2 shadow-sm">
+      <button 
+        onClick={() => decrementItem(product, selectedUnit, cuttingPreference)} 
+        className="w-7 h-7 font-bold text-xl flex items-center justify-center hover:bg-white/20 rounded-lg active:scale-90"
+      >
+        -
+      </button>
+      <span className="text-base w-6 text-center font-bold">{inCart.quantity}</span>
+      <button 
+        onClick={() => addItem(product, selectedUnit, selectedPrice, cuttingPreference, cuttingFee)} 
+        className="w-7 h-7 font-bold text-xl flex items-center justify-center hover:bg-white/20 rounded-lg active:scale-90"
+      >
+        +
+      </button>
     </div>
   )
 }

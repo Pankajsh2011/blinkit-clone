@@ -1,4 +1,4 @@
-name: Deploy to Firebase Hosting
+name: Deploy to Firebase
 
 on:
   push:
@@ -10,34 +10,52 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          
+
+      # ── Build Cloud Functions ──
+      - name: Install & Build Cloud Functions
+        run: |
+          cd functions
+          npm ci
+          npm run build
+
+      # ── Build Frontend Apps ──
       - name: Build Customer App
         run: |
           cd frontend/customer-app
-          npm install
+          npm ci
           npm run build
-          
+
       - name: Build Admin Dashboard
         run: |
           cd frontend/admin-dashboard
-          npm install
+          npm ci
           npm run build
-          
+
       - name: Build Delivery App
         run: |
           cd frontend/delivery-app
-          npm install
+          npm ci
           npm run build
-          
+
+      # ── Deploy Everything to Firebase ──
       - name: Deploy to Firebase
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: '${{ secrets.GITHUB_TOKEN }}'
           firebaseServiceAccount: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
-          projectId: clinkitapp-ca42d
+          projectId: freshtokri-a1178
           channelId: live
+
+      - name: Deploy Cloud Functions
+        run: npx firebase-tools deploy --only functions --project freshtokri-a1178 --token '${{ secrets.FIREBASE_TOKEN }}'
+
+      - name: Deploy Firestore Rules & Indexes
+        run: npx firebase-tools deploy --only firestore --project freshtokri-a1178 --token '${{ secrets.FIREBASE_TOKEN }}'
+
+      - name: Deploy Storage Rules
+        run: npx firebase-tools deploy --only storage --project freshtokri-a1178 --token '${{ secrets.FIREBASE_TOKEN }}'

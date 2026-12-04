@@ -1,18 +1,18 @@
 {
   "projects": {
-    "default": "YOUR_FIREBASE_PROJECT_ID"
+    "default": "freshtokri-a1178"
   },
   "targets": {
-    "YOUR_FIREBASE_PROJECT_ID": {
+    "freshtokri-a1178": {
       "hosting": {
         "customer-app": [
-          "YOUR_CUSTOMER_SITE_ID"
+          "freshtokri-a1178"
         ],
         "admin-dashboard": [
-          "YOUR_ADMIN_SITE_ID"
+          "freshtokri-admin"
         ],
         "delivery-app": [
-          "YOUR_DELIVERY_SITE_ID"
+          "freshtokri-delivery"
         ]
       }
     }

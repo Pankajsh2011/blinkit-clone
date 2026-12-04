@@ -1,0 +1,83 @@
+name: Build FreshTokry iOS (.ipa)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build ${{ matrix.ipa_name }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app_dir: frontend/customer-app
+            ipa_name: FreshTokry-Customer
+            use_pods: false
+          - app_dir: frontend/delivery-app
+            ipa_name: FreshTokry-Partner
+            use_pods: true
+          - app_dir: frontend/admin-dashboard
+            ipa_name: FreshTokry-Admin
+            use_pods: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies & build web bundle
+        working-directory: ${{ matrix.app_dir }}
+        run: |
+          npm ci || npm install
+          npm run build
+          npx cap sync ios
+
+      - name: Install CocoaPods (Capacitor 6 apps)
+        if: matrix.use_pods == true
+        working-directory: ${{ matrix.app_dir }}/ios/App
+        run: pod install
+
+      - name: Build iOS App (Release, Unsigned)
+        working-directory: ${{ matrix.app_dir }}/ios/App
+        run: |
+          if [ "${{ matrix.use_pods }}" = "true" ]; then
+            xcodebuild -workspace App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build
+          else
+            xcodebuild -project App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              build
+          fi
+
+      - name: Package .ipa
+        working-directory: ${{ matrix.app_dir }}/ios/App
+        run: |
+          mkdir -p ipa_out/Payload
+          cp -r build/Build/Products/Release-iphoneos/App.app ipa_out/Payload/
+          cd ipa_out
+          zip -r "${{ matrix.ipa_name }}.ipa" Payload
+
+      - name: Upload ${{ matrix.ipa_name }}.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.ipa_name }}-ios
+          path: ${{ matrix.app_dir }}/ios/App/ipa_out/${{ matrix.ipa_name }}.ipa
+          retention-days: 30

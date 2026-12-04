@@ -1,0 +1,8 @@
+{
+  "appId": "com.freshtokri.partner",
+  "appName": "FreshTokry Partner",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

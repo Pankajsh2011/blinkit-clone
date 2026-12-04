@@ -1,45 +1,119 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '../lib/api.js'
+import { useAuth } from '../context/AuthContext.jsx'
+import { auth } from '../lib/firebase.js'
+import { updateProfile } from 'firebase/auth'
 
 export default function Login() {
-  const [phone, setPhone] = useState('')
+  const [mode, setMode] = useState('login') // 'login' | 'register'
+  
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
-  const [mode, setMode] = useState('login')
+  const [phone, setPhone] = useState('')
+  const [address, setAddress] = useState('')
+  
   const [error, setError] = useState(null)
+  const [msg, setMsg] = useState(null)
   const navigate = useNavigate()
+  const { user, loginWithEmail, registerWithEmail } = useAuth()
 
-  async function submit(e) {
+  useEffect(() => {
+    if (user) {
+      navigate('/')
+    }
+  }, [user, navigate])
+
+  useEffect(() => {
+    // Clear states on mode change
+    setError(null)
+    setMsg(null)
+  }, [mode])
+
+  async function handleEmailSubmit(e) {
     e.preventDefault()
     setError(null)
+    setMsg(null)
     try {
-      const res = mode === 'login'
-        ? await api.login({ phone, password })
-        : await api.register({ name, phone, password, role: 'customer' })
-      localStorage.setItem('token', res.access_token)
-      localStorage.setItem('customer_id', res.user_id)
-      navigate('/')
+      if (mode === 'login') {
+        const loggedUser = await loginWithEmail(email, password)
+        if (!loggedUser.emailVerified && loggedUser.email !== 'demo.customer@freshtokry.com') {
+          throw new Error("Please verify your email first. Check your Gmail inbox for the verification link.")
+        }
+        navigate('/')
+      } else {
+        if (!phone || phone.trim().length < 10) {
+          throw new Error("Please enter a valid 10-digit mobile number.")
+        }
+        if (!address || address.trim().length < 5) {
+          throw new Error("Please enter your complete delivery address.")
+        }
+        const registered = await registerWithEmail(name, email, password, phone, address)
+        if (registered?.emailVerified) {
+          setMsg("Account registration / restoration successful! Aap abhi directly login kar sakte hain.")
+        } else {
+          setMsg("Registration successful! We have sent a verification link to your Gmail. Please click the link before logging in.")
+        }
+        setMode('login')
+      }
     } catch (e2) {
       setError(e2.message)
     }
   }
 
+  async function handleForgotPassword() {
+    if (!email) {
+      setError("Please enter your email address first to reset password.")
+      return
+    }
+    try {
+      const { sendPasswordResetEmail } = await import('firebase/auth')
+      await sendPasswordResetEmail(auth, email)
+      setMsg("Password reset link has been sent to your email!")
+      setError(null)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   return (
-    <form onSubmit={submit} className="max-w-sm mx-auto bg-white rounded-xl2 border border-ink/10 p-6">
-      <h2 className="text-xl font-bold mb-4">{mode === 'login' ? 'Log in' : 'Create account'}</h2>
-      {mode === 'register' && (
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mb-3" />
-      )}
-      <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mb-3" />
-      <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password" className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mb-3" />
-      {error && <p className="text-red-600 text-xs mb-3">{error}</p>}
-      <button className="w-full bg-mango text-forest font-semibold rounded-xl2 py-2.5 mb-2">
-        {mode === 'login' ? 'Log in' : 'Sign up'}
-      </button>
-      <button type="button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')} className="w-full text-xs text-forest underline">
-        {mode === 'login' ? 'New here? Create an account' : 'Already have an account? Log in'}
-      </button>
-    </form>
+    <div className="max-w-sm mx-auto bg-white rounded-xl2 border border-ink/10 p-6 shadow-sm mt-10">
+      <div className="flex flex-col items-center mb-4">
+        <img src="/logo.png" alt="FreshTokry" className="w-20 h-20 object-contain rounded-full shadow-md mb-2 bg-white p-0.5" />
+        <h2 className="text-2xl font-bold text-ink">{mode === 'login' ? 'Log in' : 'Create account'}</h2>
+        <p className="text-xs text-ink/60 mt-0.5">Fresh Vegis &amp; Groceries in Minutes</p>
+      </div>
+      
+      {msg && <p className="text-green-700 bg-green-50 p-2.5 rounded-lg text-xs font-semibold mb-4 border border-green-200">{msg}</p>}
+      {error && <p className="text-red-700 bg-red-50 p-2.5 rounded-lg text-xs font-semibold mb-4 border border-red-200">{error}</p>}
+
+      <form onSubmit={handleEmailSubmit}>
+        {mode === 'register' && (
+          <>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full Name *" className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile Number (10 digits) *" maxLength={10} className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
+            <textarea value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Complete Delivery Address (Flat/House No, Area, City) *" rows={2} className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
+          </>
+        )}
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email Address" className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
+        <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password" className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-2 outline-none focus:border-forest" required />
+        
+        {mode === 'login' && (
+          <div className="flex justify-end mb-4">
+            <button type="button" onClick={handleForgotPassword} className="text-xs text-forest hover:underline font-semibold">Forgot Password?</button>
+          </div>
+        )}
+        
+        <button className={`w-full bg-forest text-cream font-bold rounded-xl py-3.5 text-sm mb-2 hover:opacity-90 shadow-sm ${mode === 'register' ? 'mt-3' : ''}`}>
+          {mode === 'login' ? 'Log in' : 'Sign up & Get Verification Link'}
+        </button>
+      </form>
+
+      <div className="mt-6 text-center">
+        <button type="button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')} className="text-sm text-forest font-bold hover:underline">
+          {mode === 'login' ? 'New to FreshTokry? Create an account' : 'Already have an account? Log in'}
+        </button>
+      </div>
+    </div>
   )
 }

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">TazaMart</string>
-    <string name="title_activity_main">TazaMart</string>
-    <string name="package_name">com.tazamart.customer</string>
-    <string name="custom_url_scheme">com.tazamart.customer</string>
+    <string name="app_name">FreshTokry</string>
+    <string name="title_activity_main">FreshTokry</string>
+    <string name="package_name">com.freshtokri.customer</string>
+    <string name="custom_url_scheme">com.freshtokri.customer</string>
 </resources>

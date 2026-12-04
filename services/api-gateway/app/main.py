@@ -25,7 +25,7 @@ SERVICE_MAP = {
 }
 
 # routes that don't require a valid JWT
-PUBLIC_PREFIXES = ("/auth/register", "/auth/login", "/catalog/products", "/catalog/categories", "/catalog/dark-stores", "/health")
+PUBLIC_PREFIXES = ("/auth/register", "/auth/login", "/catalog", "/inventory", "/orders", "/health")
 
 
 @app.get("/health")

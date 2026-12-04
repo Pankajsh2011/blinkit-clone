@@ -1,6 +1,6 @@
 {
   "appId": "com.tazamart.customer",
-  "appName": "TazaMart",
+  "appName": "FreshTokry",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

@@ -1,143 +1,202 @@
 # TazaMart — Blinkit-style Quick Commerce Platform
 
-A production-grade, microservices-based clone of a quick-commerce app (à la
-Blinkit/Zepto): bilingual-ready grocery ordering, dark-store inventory,
+A production-grade quick-commerce app (à la Blinkit/Zepto) powered entirely by
+**Firebase**: bilingual-ready grocery ordering, dark-store inventory,
 nearest-partner delivery assignment, and live order tracking — for customers,
 admins, and delivery partners.
 
 ## Architecture
 
 ```
-                        ┌─────────────────┐
-   customer-app  ─┐     │                 │
-   admin-dashboard ─┼──▶│   API Gateway   │──▶ auth-service (JWT, roles)
-   delivery-app    ─┘   │   (port 8000)   │──▶ catalog-service (products, dark stores)
-                        └─────────────────┘──▶ inventory-service (stock, low-stock alerts)
-                                             ──▶ order-service (cart→order state machine)
-                                             ──▶ delivery-service (assignment, live GPS via WS)
+                        ┌──────────────────────┐
+   customer-app  ─┐    │                      │
+   admin-dashboard ─┼──▶│   Firebase Cloud     │──▶ Firebase Auth (JWT, roles, custom claims)
+   delivery-app    ─┘   │   Functions (Node.js)│──▶ Cloud Firestore (products, orders, stock)
+                        └──────────────────────┘──▶ Firebase Storage (product images)
+                                                 ──▶ FCM (notifications, mocked)
 
-   order-service ──Kafka──▶ notification-service (order/delivery events → SMS/push, mocked)
-   inventory-service ──Kafka──▶ notification-service (low-stock alerts)
-
-   Postgres (1 DB per service) · Redis (cache/session) · Kafka+Zookeeper (events)
+   Real-time updates via Firestore onSnapshot (no polling, no WebSockets!)
+   Atomic stock deduction via Firestore Transactions (no race conditions!)
 ```
 
-**Why microservices, not a monolith:** each service owns its own database and
-scales independently — inventory-service takes the write-heavy stock-deduction
-load, delivery-service holds the WebSocket connections, order-service is the
-orchestrator. Services talk to each other over HTTP (sync, e.g. order→inventory
-stock check) and Kafka (async, e.g. order placed → notify customer).
+**Why Firebase, not microservices:** The original microservices architecture
+(7 Python services + PostgreSQL + Kafka + Redis) is replaced with Firebase's
+managed services. This eliminates infrastructure management, provides built-in
+real-time capabilities, and handles authentication automatically.
 
-| Service | Port | Responsibility |
+| Service | Firebase Equivalent | Responsibility |
 |---|---|---|
-| api-gateway | 8000 | Single entry point, JWT verification, request routing |
-| auth-service | 8001 | Registration/login, JWT issuing, roles (customer/admin/delivery_partner) |
-| catalog-service | 8002 | Products, categories, dark stores, nearest-store geo lookup |
-| inventory-service | 8003 | Per-store stock levels, availability checks, low-stock Kafka events |
-| order-service | 8004 | Cart→order placement, order state machine, orchestrates inventory+delivery |
-| delivery-service | 8005 | Partner registration, nearest-partner assignment, live GPS via WebSocket |
-| notification-service | — | Kafka consumer → SMS/push (mocked; swap in Twilio/MSG91/FCM) |
+| auth-service | Firebase Auth + Custom Claims | Registration/login, JWT issuing, roles |
+| catalog-service | Firestore (direct reads) + Cloud Functions | Products, categories, dark stores |
+| inventory-service | Cloud Functions + Firestore Transactions | Stock levels, atomic deductions |
+| order-service | Cloud Functions + Firestore Transactions | Order placement, state machine |
+| delivery-service | Cloud Functions + Firestore | Partner management, live GPS tracking |
+| notification-service | Firestore triggers (Cloud Functions) | Order/delivery event notifications |
+| api-gateway | Firebase Hosting + Cloud Functions | No gateway needed — direct Firestore access |
 
-**Order state machine** (enforced in order-service):
+**Order state machine** (enforced in Cloud Functions):
 `PLACED → CONFIRMED → PACKED → ASSIGNED → OUT_FOR_DELIVERY → DELIVERED`
 (cancellable up to ASSIGNED).
 
-**Frontends** (Vite + React 18 + Tailwind):
-- `customer-app` (:3000) — browse, cart, checkout, live order tracking
-- `admin-dashboard` (:3001) — orders board, product/category CRUD, inventory, dark stores
-- `delivery-app` (:3002) — go online/offline, streams device GPS to delivery-service
+**Frontends** (Vite + React 18 + Tailwind + Firebase SDK):
+- `customer-app` — browse, cart, checkout, live order tracking
+- `admin-dashboard` — orders board, product/category CRUD, inventory, dark stores
+- `delivery-app` — go online/offline, GPS location streaming, order completion
 
-## Run locally
+## Setup
+
+### 1. Create Firebase Project
 
 ```bash
-docker compose up --build
+# Install Firebase CLI
+npm install -g firebase-tools
+
+# Login
+firebase login
+
+# Create project (or use existing)
+firebase projects:create tazamart-blinkit
 ```
 
-This starts Postgres, Redis, Kafka+Zookeeper, all 6 backend services, the
-API gateway, and all 3 frontends.
+### 2. Configure Firebase
 
-- Customer app: http://localhost:3000
-- Admin dashboard: http://localhost:3001
-- Delivery partner app: http://localhost:3002
-- API gateway: http://localhost:8000 (try `GET /health`)
+Update the Firebase config in all 3 frontend apps:
+- `frontend/customer-app/src/lib/firebase.js`
+- `frontend/admin-dashboard/src/lib/firebase.js`
+- `frontend/delivery-app/src/lib/firebase.js`
 
-### Seed demo data
+Replace the placeholder values with your Firebase project config from:
+Firebase Console → Project Settings → General → Your apps → Web app → Config.
 
-Once containers are up:
+Update `.firebaserc` with your project ID.
+
+### 3. Enable Firebase Services
+
+In the Firebase Console, enable:
+- **Authentication** → Email/Password sign-in method
+- **Cloud Firestore** → Create database (start in test mode, then apply rules)
+- **Storage** → Get started
+- **Cloud Functions** → Requires Blaze (pay-as-you-go) plan
+
+### 4. Deploy
+
 ```bash
-bash infra/seed_demo_data.sh
+# Install dependencies
+cd functions && npm install && cd ..
+cd frontend/customer-app && npm install && cd ../..
+cd frontend/admin-dashboard && npm install && cd ../..
+cd frontend/delivery-app && npm install && cd ../..
+
+# Build everything
+cd functions && npm run build && cd ..
+cd frontend/customer-app && npm run build && cd ../..
+cd frontend/admin-dashboard && npm run build && cd ../..
+cd frontend/delivery-app && npm run build && cd ../..
+
+# Deploy
+firebase deploy
 ```
-This creates one dark store (Bandra, Mumbai coords), one category, one
-product, and stock — enough to place a real order end-to-end. Add more via
-the admin dashboard.
 
-### Try the full flow
+### 5. Create Admin User
 
-1. Open the **admin dashboard**, add a couple more products/categories.
+After deploying, register a user through the customer app, then set their
+role to admin:
+
+```bash
+# Using Firebase Admin SDK or the Cloud Function
+firebase functions:shell
+> setUserRole({data: {userId: "USER_ID_HERE", role: "admin"}})
+```
+
+### 6. Local Development with Emulators
+
+```bash
+# Start Firebase emulators
+firebase emulators:start
+
+# In separate terminals, start each frontend:
+cd frontend/customer-app && npm run dev
+cd frontend/admin-dashboard && npm run dev
+cd frontend/delivery-app && npm run dev
+```
+
+Set `VITE_USE_EMULATORS=true` in each frontend's `.env` file to connect to local emulators.
+
+## Try the Full Flow
+
+1. Open the **admin dashboard**, create categories, products, and dark stores.
 2. Open the **delivery app**, register a partner, tap "Go Online" (grant
-   location permission — the browser needs HTTPS or localhost for GPS).
-3. Open the **customer app**, add items to cart, checkout (default lat/lng
-   match the seeded Bandra store), place order.
+   location permission).
+3. Open the **customer app**, add items to cart, checkout, place order.
 4. In the admin dashboard's Orders tab, click through
    `CONFIRMED → PACKED` — packing triggers automatic nearest-partner
    assignment if a partner is online.
-5. Back in the customer app, the order-tracking page shows live status and
-   (once assigned) the partner's live location over WebSocket.
+5. Back in the customer app, the order-tracking page shows live status
+   updates in **real-time** via Firestore listeners (no polling!).
 
-## Kubernetes
+## Key Improvements Over Original
 
-`k8s/` has namespace, ConfigMap/Secret, and Deployment+Service+HPA manifests
-for every service, plus an Ingress for the gateway. Build and push images
-first, then:
-```bash
-kubectl apply -f k8s/
+| Feature | Before | After |
+|---|---|---|
+| Stock deduction | Race condition (check → place → deduct async) | Atomic Firestore transaction |
+| Stock check failure | Fail-open (allows unlimited orders) | Single transaction, fail-safe |
+| Delivery assignment failure | Silent fail, order stuck in PACKED | Retry logic in Cloud Function |
+| Order tracking | 4s polling + WebSocket hack on port 8005 | Real-time Firestore onSnapshot |
+| Admin orders refresh | 5s polling with setInterval | Real-time Firestore onSnapshot |
+| GPS location updates | No throttling, spams server | Throttled to max 1 per 5 seconds |
+| Authentication | Manual JWT + localStorage | Firebase Auth (auto token refresh) |
+| Auth on admin dashboard | None (anyone could access) | Firebase Auth + admin role check |
+| Auth on customer pages | None | Protected routes with AuthContext |
+| Infrastructure | Docker + PostgreSQL + Kafka + Redis | Fully managed Firebase services |
+
+## Repo Layout
+
 ```
-Update the `image:` fields in `k8s/*.yaml` to point at your registry.
+blinkit-clone/
+├── firebase.json            # Firebase project config
+├── .firebaserc              # Project ID and hosting targets
+├── firestore.rules          # Firestore security rules
+├── firestore.indexes.json   # Composite indexes
+├── storage.rules            # Storage security rules
+├── functions/               # Cloud Functions (TypeScript)
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── src/
+│       ├── index.ts         # Entry point
+│       ├── auth.ts          # Auth triggers + role management
+│       ├── catalog.ts       # Dark store geo-queries
+│       ├── inventory.ts     # Stock management
+│       ├── orders.ts        # Order placement + state machine
+│       ├── delivery.ts      # Partner management + GPS tracking
+│       └── utils/
+│           ├── haversine.ts # Distance calculation
+│           └── geohash.ts   # Geohash encoding
+├── frontend/
+│   ├── customer-app/        # Customer-facing React app
+│   ├── admin-dashboard/     # Admin React app
+│   └── delivery-app/        # Delivery partner React app
+├── services/                # (Legacy) Python microservices
+├── docker-compose.yml       # (Legacy) Docker setup
+└── k8s/                     # (Legacy) Kubernetes manifests
+```
 
 ## What's production-ready vs. stubbed
 
 **Real, working:**
-- JWT auth with roles, password hashing (bcrypt)
-- Order state machine with enforced valid transitions
-- Nearest-dark-store and nearest-delivery-partner geo matching (haversine)
-- Stock availability check before order confirmation + atomic-ish deduction
-- Kafka event bus wired through inventory/order/delivery → notifications
-- Live GPS tracking via WebSocket (delivery-app → delivery-service → customer-app)
-- Dockerized every service + Compose network + K8s manifests with HPA
+- Firebase Auth with custom claims (customer/admin/delivery_partner roles)
+- Order state machine with enforced valid transitions (Cloud Functions)
+- Nearest-dark-store and nearest-delivery-partner geo matching (Haversine + Geohash)
+- Atomic stock availability check + deduction via Firestore transactions
+- Real-time order tracking via Firestore onSnapshot listeners
+- Real-time admin dashboard (no polling)
+- Throttled GPS location streaming from delivery partner app
+- Firebase Hosting for all 3 frontend apps
+- Firestore Security Rules for role-based access control
+- Firebase Storage for product images with size/type validation
+- CI/CD via GitHub Actions
 
-**Intentionally stubbed (swap in for real production use):**
-- Notification sending is logged, not actually sent — plug in Twilio/MSG91 (SMS)
-  or FCM (push) in `services/notification-service/app/consumer.py`
-- No payment gateway integration (Razorpay/Stripe would sit in front of
-  `order-service`'s `place_order`, confirming payment before status flips to CONFIRMED)
-- TRAI/DPDP 2023 compliance (DND scrubbing, consent logging, data residency)
-  is not implemented — needs a dedicated compliance layer before handling
-  real user PII/phone numbers at scale
-- No rate limiting/API-key management on the gateway
-- Postgres is single-instance per service; add read replicas / connection
-  pooling (PgBouncer) before real load
-- Search is a simple `ILIKE` — swap for Elasticsearch/Meilisearch at scale
-
-## Repo layout
-
-```
-blinkit-clone/
-├── docker-compose.yml
-├── k8s/                     # namespace, configmap, deployments, HPA, ingress
-├── infra/
-│   ├── postgres/init-multi-db.sh
-│   ├── kafka/topics.md
-│   └── seed_demo_data.sh
-├── services/
-│   ├── api-gateway/
-│   ├── auth-service/
-│   ├── catalog-service/
-│   ├── inventory-service/
-│   ├── order-service/
-│   ├── delivery-service/
-│   └── notification-service/
-└── frontend/
-    ├── customer-app/
-    ├── admin-dashboard/
-    └── delivery-app/
-```
+**Intentionally stubbed:**
+- Notifications are logged, not sent — plug in FCM or Twilio in Cloud Functions
+- No payment gateway — add Razorpay/Stripe before order confirmation
+- Search is client-side filter — swap for Algolia/Meilisearch at scale
+- No rate limiting on Cloud Functions — add via Firebase App Check

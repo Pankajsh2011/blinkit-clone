@@ -1,40 +1,341 @@
-import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useState, useEffect } from 'react'
+import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useCart } from '../context/CartContext.jsx'
-import { api } from '../lib/api.js'
+import { useAuth } from '../context/AuthContext.jsx'
+import { placeOrder, getNearestStore, getStoreSettings, getCategories } from '../lib/api.js'
+import { db } from '../lib/firebase.js'
+import { doc, onSnapshot, setDoc, collection, addDoc, updateDoc, deleteDoc, increment, serverTimestamp } from 'firebase/firestore'
+
+// Generate precise UPI payment deep links and Android Intents
+function getUpiDetails(upiId, merchantName, amount, orderId) {
+  const cleanUpiId = (upiId || 'freshtokry@upi').trim()
+  const name = encodeURIComponent((merchantName || 'FreshTokry Supermarket').trim())
+  const note = encodeURIComponent(`FreshTokry Order ${orderId ? '#' + orderId.slice(0, 8) : ''}`)
+  const amtStr = Number(amount || 0).toFixed(2)
+  const upiQuery = `pa=${encodeURIComponent(cleanUpiId)}&pn=${name}&am=${amtStr}&cu=INR&tn=${note}`
+
+  // Standard Universal UPI intent (opens OS app picker on Android/iOS)
+  const universal = `upi://pay?${upiQuery}`
+
+  // Google Pay
+  const gpayIntent = `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`
+  const gpayTez = `tez://upi/pay?${upiQuery}`
+
+  // PhonePe
+  const phonepeIntent = `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.phonepe.app;end`
+  const phonepeScheme = `phonepe://pay?${upiQuery}`
+
+  // Paytm
+  const paytmIntent = `intent://pay?${upiQuery}#Intent;scheme=paytmmp;package=net.one97.paytm;end`
+  const paytmScheme = `paytmmp://pay?${upiQuery}`
+
+  return {
+    cleanUpiId,
+    universal,
+    gpay: { intent: gpayIntent, fallback: gpayTez, direct: universal },
+    phonepe: { intent: phonepeIntent, fallback: phonepeScheme, direct: universal },
+    paytm: { intent: paytmIntent, fallback: paytmScheme, direct: universal },
+  }
+}
 
 export default function Checkout() {
   const { items, itemsTotal, clearCart } = useCart()
+  const { user, userProfile } = useAuth()
   const navigate = useNavigate()
+  const { state } = useLocation()
+  const {
+    discount = 0,
+    tip = 0,
+    instructions = '',
+    freebie = null,
+    deliveryFee: passedDeliveryFee,
+    packagingFee: passedPackagingFee,
+    platformFee: passedPlatformFee,
+    codFee: passedCodFee,
+    gstAmount: passedGstAmount,
+    appliedPromo = null
+  } = state || {}
+
+  // Address & Contact
   const [address, setAddress] = useState('')
+  const [mobile, setMobile] = useState(userProfile?.phone || '')
   const [lat, setLat] = useState('19.076')
   const [lng, setLng] = useState('72.877')
+
+  // Payment Selection
+  const [paymentMethod, setPaymentMethod] = useState('UPI')
+  const [upiApp, setUpiApp] = useState('phonepe') // 'phonepe' | 'paytm' | 'gpay' | 'any'
+  const [storeUpiId, setStoreUpiId] = useState('as.solutions0617@okicici')
+  const [storeMerchantName, setStoreMerchantName] = useState('FreshTokry Supermarket')
+  const [storeSettings, setStoreSettings] = useState(null)
+  const [categoryMap, setCategoryMap] = useState({})
+
+  // UI State
+  const [step, setStep] = useState('address') // 'address' | 'payment' | 'upi_waiting'
+  const [pendingOrder, setPendingOrder] = useState(null)
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState(null)
+  const [geoStatus, setGeoStatus] = useState('')
+  const [walletBalance, setWalletBalance] = useState(0)
+  const [copiedUpi, setCopiedUpi] = useState(false)
 
-  const deliveryFee = 25
-  const grandTotal = itemsTotal + deliveryFee
+  // Load category tax slabs
+  useEffect(() => {
+    getCategories().then(cats => {
+      if (cats && Array.isArray(cats)) {
+        const map = {}
+        cats.forEach(c => {
+          if (c.gstPercent !== undefined && c.gstPercent !== null && c.gstPercent !== '') {
+            map[c.id] = Number(c.gstPercent)
+          } else {
+            const nameLower = (c.name || '').toLowerCase()
+            if (nameLower.includes('veg') || nameLower.includes('fruit') || nameLower.includes('sabzi') || nameLower.includes('fresh')) {
+              map[c.id] = 0
+            } else {
+              map[c.id] = 5
+            }
+          }
+        })
+        setCategoryMap(map)
+      }
+    }).catch(() => {})
+  }, [])
 
+  const toNum = (val, fallback) => {
+    if (val === undefined || val === null || val === '') return fallback
+    const n = Number(val)
+    return Number.isFinite(n) ? n : fallback
+  }
+
+  // Dynamic fee calculations based on Admin Settings & Cart
+  const freeThreshold = toNum(storeSettings?.freeDeliveryThreshold, 200)
+  const defaultFee = toNum(storeSettings?.deliveryFee, 25)
+  const isFreeDelivery = Number(itemsTotal) >= freeThreshold || Number(itemsTotal) >= 200
+  const deliveryFee = isFreeDelivery ? 0 : (passedDeliveryFee !== undefined && Number.isFinite(Number(passedDeliveryFee)) ? Number(passedDeliveryFee) : defaultFee)
+  const packagingFee = passedPackagingFee !== undefined && Number.isFinite(Number(passedPackagingFee)) ? Number(passedPackagingFee) : toNum(storeSettings?.packagingFee, 15)
+  const platformFee = passedPlatformFee !== undefined && Number.isFinite(Number(passedPlatformFee)) ? Number(passedPlatformFee) : toNum(storeSettings?.platformFee, 5)
+  const codFeeRate = passedCodFee !== undefined && Number.isFinite(Number(passedCodFee)) ? Number(passedCodFee) : toNum(storeSettings?.codFee, 10)
+  const effectiveCodFee = paymentMethod === 'COD' ? codFeeRate : 0
+
+  const calculatedGst = passedGstAmount !== undefined ? Number(passedGstAmount) : items.reduce((sum, item) => {
+    let slab = Number(storeSettings?.defaultGstPercent ?? 5)
+    if (item.categoryId && categoryMap[item.categoryId] !== undefined) {
+      slab = categoryMap[item.categoryId]
+    } else {
+      const name = (item.product_name || '').toLowerCase()
+      if (name.includes('tamatar') || name.includes('aalu') || name.includes('pyaz') || name.includes('onion') || name.includes('potato') || name.includes('vegetable') || name.includes('fruit')) {
+        slab = 0
+      }
+    }
+    const lineTotal = Number(item.unit_price || 0) * Number(item.quantity || 1)
+    return sum + (lineTotal * slab) / 100
+  }, 0)
+
+  // Dynamic Grand Total & Round Off
+  const rawTotal = Math.max(0, itemsTotal - discount) + packagingFee + platformFee + deliveryFee + calculatedGst + tip + effectiveCodFee
+  const grandTotal = Math.round(rawTotal)
+  const roundOff = Number((grandTotal - rawTotal).toFixed(2))
+
+  // Savings Breakdown
+  const mrpTotal = items.reduce((sum, item) => sum + (Number(item.mrp || item.unit_price || 0) * Number(item.quantity || 1)), 0)
+  const mrpSavings = Math.max(0, mrpTotal - itemsTotal)
+  const deliverySavings = isFreeDelivery ? defaultFee : 0
+  const onlineCodSavings = (paymentMethod !== 'COD' && codFeeRate > 0) ? codFeeRate : 0
+  const totalSavings = mrpSavings + discount + deliverySavings + onlineCodSavings
+
+  // Load wallet balance
+  useEffect(() => {
+    if (user?.uid) {
+      const unsub = onSnapshot(doc(db, 'wallets', user.uid), (docSnap) => {
+        if (docSnap.exists()) setWalletBalance(docSnap.data().balance || 0)
+      })
+      return () => unsub()
+    }
+  }, [user])
+
+  // Load store UPI ID & detect location
+  useEffect(() => {
+    getStoreSettings().then(s => {
+      if (s) {
+        setStoreSettings(s)
+        if (s.upiId) setStoreUpiId(s.upiId)
+        if (s.merchantName) setStoreMerchantName(s.merchantName)
+      }
+    }).catch(() => {})
+
+    // Pre-fill address from active location if available
+    const cachedAddress = localStorage.getItem('freshtokri_active_location')
+    if (cachedAddress && !address) {
+      setAddress(cachedAddress)
+    }
+
+    detectAndFillGPS()
+  }, [])
+
+  async function detectAndFillGPS() {
+    if (!navigator.geolocation) {
+      setGeoStatus('GPS not supported on this device')
+      return
+    }
+
+    setGeoStatus('Detecting GPS location...')
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const latitude = pos.coords.latitude
+        const longitude = pos.coords.longitude
+        setLat(latitude.toFixed(4))
+        setLng(longitude.toFixed(4))
+
+        try {
+          // 1. Try BigDataCloud
+          const bdc = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`)
+          if (bdc.ok) {
+            const data = await bdc.json()
+            const fullStr = [data.locality, data.city, data.principalSubdivision, data.postcode].filter(Boolean).join(', ')
+            if (fullStr) {
+              setAddress(fullStr)
+              setGeoStatus('GPS Address auto-detected ✓')
+              localStorage.setItem('freshtokri_active_location', fullStr)
+              return
+            }
+          }
+        } catch (e) {}
+
+        // 2. Try Nominatim
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`)
+          if (res.ok) {
+            const data = await res.json()
+            if (data.display_name) {
+              setAddress(data.display_name)
+              setGeoStatus('GPS Address auto-detected ✓')
+              localStorage.setItem('freshtokri_active_location', data.display_name)
+              return
+            }
+          }
+        } catch (e) {}
+
+        setGeoStatus('GPS Coordinates detected ✓')
+      },
+      (err) => {
+        setGeoStatus('Location access not enabled — please type address below')
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    )
+  }
+
+  // Pre-fill mobile from profile
+  useEffect(() => {
+    if (userProfile?.phone && !mobile) setMobile(userProfile.phone)
+  }, [userProfile])
+
+  // Validate address step
+  function handleProceedToPayment() {
+    if (!address.trim()) { setError('Please select or enter a delivery address'); return }
+    if (!mobile.trim() || mobile.trim().length < 10) { setError('Please enter a valid 10-digit mobile number'); return }
+    setError(null)
+    setStep('payment')
+  }
+
+  // Save address if new
+  async function saveNewAddress() {
+    if (!address.trim() || !user) return
+    const existing = userProfile?.savedAddresses || []
+    if (existing.some(a => a.text === address.trim())) return
+    const updated = [...existing, { id: Date.now().toString(), text: address.trim() }]
+    await setDoc(doc(db, 'users', user.uid), { savedAddresses: updated }, { merge: true })
+  }
+
+  // Get Primary Action URL for selected UPI app
+  function getSelectedAppUrl(appChoice, orderId) {
+    const details = getUpiDetails(storeUpiId, storeMerchantName, grandTotal, orderId)
+    // On Android WebViews/Capacitor, universal upi://pay works reliably across all UPI apps
+    return details.universal
+  }
+
+  // Place order handler
   async function handlePlaceOrder() {
     setPlacing(true)
     setError(null)
     try {
-      const customerId = localStorage.getItem('customer_id') || crypto.randomUUID()
-      localStorage.setItem('customer_id', customerId)
+      await saveNewAddress()
+      const store = await getNearestStore(parseFloat(lat), parseFloat(lng))
 
-      const store = await api.nearestStore(parseFloat(lat), parseFloat(lng))
+      const orderPayload = {
+        darkStoreId: store.id,
+        storeId: store.id,
+        deliveryLat: parseFloat(lat),
+        deliveryLng: parseFloat(lng),
+        deliveryAddress: address,
+        deliveryMobile: mobile,
+        paymentMethod: paymentMethod,
+        paymentStatus: paymentMethod === 'FTWallet' ? 'SUCCESS' : 'PENDING',
+        paymentCollectedVia: paymentMethod === 'UPI' ? `UPI_${upiApp.toUpperCase()}` : null,
+        items: items.map((i) => ({
+          productId: i.product_id,
+          productName: i.product_name,
+          unit: i.unit || '1 pc',
+          unitPrice: i.unit_price,
+          quantity: i.quantity,
+          cuttingPreference: i.cuttingPreference || null,
+          categoryId: i.categoryId || null
+        })),
+        itemsTotal,
+        packagingFee,
+        platformFee,
+        codFee: effectiveCodFee,
+        gstAmount: calculatedGst,
+        deliveryFee,
+        discountAmount: discount,
+        couponCode: appliedPromo || null,
+        tipAmount: tip,
+        roundOff,
+        grandTotal,
+        instructions,
+        freebie
+      }
 
-      const order = await api.placeOrder({
-        customer_id: customerId,
-        dark_store_id: store.id,
-        delivery_lat: parseFloat(lat),
-        delivery_lng: parseFloat(lng),
-        delivery_address: address || 'Home',
-        items: items.map((i) => ({ product_id: i.product_id, product_name: i.product_name, unit_price: i.unit_price, quantity: i.quantity })),
-        delivery_fee: deliveryFee,
-      })
-      clearCart()
-      navigate(`/orders/${order.id}`)
+      const order = await placeOrder(orderPayload)
+
+      // Scratch card
+      if (user?.uid) {
+        await addDoc(collection(db, `scratchCards/${user.uid}/cards`), {
+          orderId: order.id, status: 'unscratched', createdAt: serverTimestamp()
+        }).catch(() => {})
+      }
+
+      // Handle FTWallet
+      if (paymentMethod === 'FTWallet') {
+        await updateDoc(doc(db, 'wallets', user.uid), { balance: increment(-grandTotal) })
+        await addDoc(collection(db, 'walletTransactions'), {
+          userId: user.uid, amount: grandTotal, type: 'debit',
+          description: `Order payment: ${order.id}`, timestamp: serverTimestamp()
+        })
+        clearCart()
+        navigate(`/orders/${order.id}`)
+        return
+      }
+
+      // Handle COD
+      if (paymentMethod === 'COD') {
+        clearCart()
+        navigate(`/orders/${order.id}`)
+        return
+      }
+
+      // Handle UPI Payment Flow
+      if (paymentMethod === 'UPI') {
+        setPendingOrder({ id: order.id, ...orderPayload })
+        setStep('upi_waiting')
+
+        // 🚀 Immediately trigger redirection to the chosen UPI app
+        const targetUrl = getSelectedAppUrl(upiApp, order.id)
+        try {
+          window.location.href = targetUrl
+        } catch (e) {
+          console.warn('Auto redirect failed, user can tap manual button:', e)
+        }
+      }
     } catch (e) {
       setError(e.message)
     } finally {
@@ -42,46 +343,571 @@ export default function Checkout() {
     }
   }
 
+  // Confirm UPI Payment Completed
+  async function handleConfirmUpiPaid() {
+    if (!pendingOrder) return
+    try {
+      setPlacing(true)
+      await updateDoc(doc(db, 'orders', pendingOrder.id), {
+        paymentStatus: 'SUCCESS',
+        paymentCollectedVia: `UPI_${upiApp.toUpperCase()}`,
+        updatedAt: serverTimestamp()
+      })
+      clearCart()
+      navigate(`/orders/${pendingOrder.id}`)
+    } catch (err) {
+      setError('Confirmation error: ' + err.message)
+    } finally {
+      setPlacing(false)
+    }
+  }
+
+  // Switch to Cash on Delivery (Fail-safe if UPI fails)
+  async function handleSwitchToCod() {
+    if (!pendingOrder) return
+    try {
+      setPlacing(true)
+      await updateDoc(doc(db, 'orders', pendingOrder.id), {
+        paymentMethod: 'COD',
+        paymentStatus: 'PENDING',
+        paymentCollectedVia: null,
+        updatedAt: serverTimestamp()
+      })
+      clearCart()
+      navigate(`/orders/${pendingOrder.id}`)
+    } catch (err) {
+      setError('Error switching to COD: ' + err.message)
+    } finally {
+      setPlacing(false)
+    }
+  }
+
+  // Cancel pending order
+  async function handleCancelPendingOrder() {
+    if (!pendingOrder) return
+    if (!window.confirm('Kya aap is order ko cancel karke wapas payment method chunna chahte hain?')) return
+    try {
+      await deleteDoc(doc(db, 'orders', pendingOrder.id)).catch(() => {})
+      setPendingOrder(null)
+      setStep('payment')
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  function copyUpiId() {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(storeUpiId)
+      setCopiedUpi(true)
+      setTimeout(() => setCopiedUpi(false), 2500)
+    }
+  }
+
+  const savedAddresses = userProfile?.savedAddresses || []
+  const upiLinks = pendingOrder ? getUpiDetails(storeUpiId, storeMerchantName, grandTotal, pendingOrder.id) : null
+
   return (
     <div className="max-w-lg mx-auto">
       <h2 className="text-xl font-bold mb-4">Checkout</h2>
 
-      <label className="text-xs font-medium text-ink/60">Delivery address</label>
-      <textarea
-        value={address}
-        onChange={(e) => setAddress(e.target.value)}
-        placeholder="Flat no, building, street, landmark"
-        className="w-full border border-ink/20 rounded-lg p-3 text-sm mt-1 mb-3"
-        rows={2}
-      />
-
-      <div className="grid grid-cols-2 gap-3 mb-4">
-        <div>
-          <label className="text-xs font-medium text-ink/60">Latitude</label>
-          <input value={lat} onChange={(e) => setLat(e.target.value)} className="w-full border border-ink/20 rounded-lg p-2 text-sm mt-1" />
-        </div>
-        <div>
-          <label className="text-xs font-medium text-ink/60">Longitude</label>
-          <input value={lng} onChange={(e) => setLng(e.target.value)} className="w-full border border-ink/20 rounded-lg p-2 text-sm mt-1" />
-        </div>
-      </div>
-      <p className="text-[11px] text-ink/40 mb-4">(In production this comes from GPS / map picker — kept editable here for local testing.)</p>
-
-      <div className="bg-white rounded-xl2 border border-ink/10 p-4 text-sm space-y-1 mb-4">
-        <div className="flex justify-between"><span className="text-ink/60">Items total</span><span>₹{itemsTotal.toFixed(0)}</span></div>
-        <div className="flex justify-between"><span className="text-ink/60">Delivery fee</span><span>₹{deliveryFee}</span></div>
-        <div className="flex justify-between font-semibold border-t pt-1 mt-1"><span>Grand total</span><span>₹{grandTotal.toFixed(0)}</span></div>
+      {/* Step Indicator */}
+      <div className="flex items-center gap-2 mb-4">
+        <span className={`text-xs font-bold px-3 py-1 rounded-full ${step === 'address' ? 'bg-forest text-cream' : 'bg-forest/20 text-forest'}`}>
+          1. Address
+        </span>
+        <div className="h-px flex-1 bg-ink/10" />
+        <span className={`text-xs font-bold px-3 py-1 rounded-full ${step === 'payment' ? 'bg-forest text-cream' : step === 'upi_waiting' ? 'bg-forest/20 text-forest' : 'bg-ink/10 text-ink/40'}`}>
+          2. Payment
+        </span>
+        {step === 'upi_waiting' && (
+          <>
+            <div className="h-px flex-1 bg-ink/10" />
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-forest text-cream animate-pulse">
+              3. UPI Pay
+            </span>
+          </>
+        )}
       </div>
 
-      {error && <p className="text-red-600 text-sm mb-3">{error}</p>}
+      {/* ========== STEP 1: ADDRESS ========== */}
+      {step === 'address' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-ink/10 p-4">
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-sm font-bold">Delivery Address</h3>
+              <Link to="/addresses" className="text-[10px] text-forest font-bold underline">Manage Addresses</Link>
+            </div>
 
-      <button
-        onClick={handlePlaceOrder}
-        disabled={placing || items.length === 0}
-        className="w-full bg-mango text-forest font-semibold rounded-xl2 py-3 disabled:opacity-50"
-      >
-        {placing ? 'Placing order...' : `Place order · ₹${grandTotal.toFixed(0)}`}
-      </button>
+            {/* Saved Addresses */}
+            {savedAddresses.length > 0 && (
+              <div className="flex flex-col gap-2 mb-3">
+                <p className="text-xs text-ink/50 font-semibold">Select a saved address:</p>
+                {savedAddresses.map(a => (
+                  <button
+                    key={a.id}
+                    onClick={() => setAddress(a.text)}
+                    className={`text-left text-xs p-3 rounded-lg border transition-all ${address === a.text ? 'border-forest bg-forest/5 ring-1 ring-forest' : 'border-ink/10 hover:bg-ink/5'}`}
+                  >
+                    📍 {a.text}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* New Address */}
+            <div className="flex justify-between items-center mb-1">
+              <p className="text-xs text-ink/70 font-bold">{savedAddresses.length > 0 ? 'Or type/detect new address:' : 'Enter your delivery address:'}</p>
+              <button 
+                type="button" 
+                onClick={detectAndFillGPS}
+                className="text-[11px] bg-forest/10 hover:bg-forest/20 text-forest font-bold px-2.5 py-1 rounded-md flex items-center gap-1 transition-colors"
+                title="Detect current location and auto-fill address"
+              >
+                <span>📍</span> Use Current GPS
+              </button>
+            </div>
+            <textarea
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Flat no, building, street, landmark, city"
+              className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mb-3"
+              rows={2}
+              required
+            />
+
+            {/* Mobile Number */}
+            <label className="text-xs font-bold text-ink/60 block mb-1">Mobile Number *</label>
+            <input
+              type="tel"
+              value={mobile}
+              onChange={(e) => setMobile(e.target.value)}
+              placeholder="10-digit mobile number"
+              className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mb-3"
+              maxLength={10}
+              required
+            />
+
+            {/* GPS Info */}
+            <p className="text-[11px] text-ink/40">{geoStatus || 'GPS auto-detecting...'}</p>
+          </div>
+
+          {error && <p className="text-red-600 text-sm">{error}</p>}
+
+          <button
+            onClick={handleProceedToPayment}
+            disabled={items.length === 0}
+            className="w-full bg-forest text-cream font-semibold rounded-xl py-3 disabled:opacity-50"
+          >
+            Continue to Payment →
+          </button>
+        </div>
+      )}
+
+      {/* ========== STEP 2: PAYMENT ========== */}
+      {step === 'payment' && (
+        <div className="space-y-4">
+          {/* Address Summary */}
+          <div className="bg-forest/5 border border-forest/20 rounded-xl p-3 text-xs">
+            <div className="flex justify-between items-start">
+              <div>
+                <p className="font-bold text-forest text-sm mb-1">Delivering to:</p>
+                <p className="text-ink/80">📍 {address}</p>
+                <p className="text-ink/80 mt-0.5">📞 {mobile}</p>
+              </div>
+              <button onClick={() => setStep('address')} className="text-forest font-bold underline text-[11px]">Change</button>
+            </div>
+          </div>
+
+          {/* Payment Methods */}
+          <div className="bg-white rounded-xl border border-ink/10 p-4">
+            <h3 className="text-sm font-bold mb-3">Select Payment Method</h3>
+            <div className="space-y-2">
+              {/* UPI */}
+              <label className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer ${paymentMethod === 'UPI' ? 'border-forest bg-forest/5' : 'border-ink/10'}`}>
+                <div className="flex items-center gap-3">
+                  <input type="radio" name="payment" checked={paymentMethod === 'UPI'} onChange={() => setPaymentMethod('UPI')} className="accent-forest" />
+                  <div>
+                    <p className="text-sm font-semibold">UPI Payment (GPay, PhonePe, Paytm)</p>
+                    <p className="text-xs text-ink/50">Redirects directly to your selected UPI app</p>
+                  </div>
+                </div>
+                <span className="text-xl">📲</span>
+              </label>
+
+              {paymentMethod === 'UPI' && (
+                <div className="ml-7 p-3.5 bg-cream/80 border border-mango/30 rounded-xl text-xs space-y-2.5 animate-in fade-in">
+                  <p className="font-bold text-ink">Select UPI App to open:</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setUpiApp('gpay')}
+                      className={`p-2.5 rounded-xl border font-bold text-xs flex flex-col items-center gap-1 transition-all ${
+                        upiApp === 'gpay'
+                          ? 'bg-forest text-cream border-forest shadow-sm ring-2 ring-forest/30'
+                          : 'bg-white text-ink hover:bg-slate-50 border-ink/15'
+                      }`}
+                    >
+                      <span className="text-lg">🟢</span>
+                      <span>Google Pay</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setUpiApp('phonepe')}
+                      className={`p-2.5 rounded-xl border font-bold text-xs flex flex-col items-center gap-1 transition-all ${
+                        upiApp === 'phonepe'
+                          ? 'bg-purple-700 text-white border-purple-800 shadow-sm ring-2 ring-purple-300'
+                          : 'bg-white text-ink hover:bg-slate-50 border-ink/15'
+                      }`}
+                    >
+                      <span className="text-lg">🟣</span>
+                      <span>PhonePe</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setUpiApp('paytm')}
+                      className={`p-2.5 rounded-xl border font-bold text-xs flex flex-col items-center gap-1 transition-all ${
+                        upiApp === 'paytm'
+                          ? 'bg-sky-600 text-white border-sky-700 shadow-sm ring-2 ring-sky-300'
+                          : 'bg-white text-ink hover:bg-slate-50 border-ink/15'
+                      }`}
+                    >
+                      <span className="text-lg">🔵</span>
+                      <span>Paytm</span>
+                    </button>
+                  </div>
+
+                  <p className="text-ink/60 text-[11px] leading-tight">
+                    ⚡ Tapping Proceed will automatically launch <strong className="text-ink font-semibold">{upiApp === 'gpay' ? 'Google Pay' : upiApp === 'phonepe' ? 'PhonePe' : 'Paytm'}</strong> with amount <strong className="text-forest">₹{grandTotal.toFixed(0)}</strong> pre-filled.
+                  </p>
+                </div>
+              )}
+
+              {/* COD */}
+              <label className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer ${paymentMethod === 'COD' ? 'border-forest bg-forest/5' : 'border-ink/10'}`}>
+                <div className="flex items-center gap-3">
+                  <input type="radio" name="payment" checked={paymentMethod === 'COD'} onChange={() => setPaymentMethod('COD')} className="accent-forest" />
+                  <div>
+                    <p className="text-sm font-semibold">Cash on Delivery (COD)</p>
+                    <p className="text-xs text-ink/50">Pay cash or scan QR when delivery partner arrives</p>
+                  </div>
+                </div>
+                <span className="text-xl">💵</span>
+              </label>
+
+              {/* FTWallet */}
+              <label className={`flex items-center justify-between p-3 rounded-xl border ${walletBalance >= grandTotal ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'} ${paymentMethod === 'FTWallet' ? 'border-forest bg-forest/5' : 'border-ink/10'}`}>
+                <div className="flex items-center gap-3">
+                  <input type="radio" name="payment" checked={paymentMethod === 'FTWallet'} onChange={() => walletBalance >= grandTotal && setPaymentMethod('FTWallet')} disabled={walletBalance < grandTotal} className="accent-forest" />
+                  <div>
+                    <p className="text-sm font-semibold">FTWallet (₹{walletBalance})</p>
+                    {walletBalance < grandTotal ? (
+                      <p className="text-xs text-red-500">Insufficient Balance - <Link to="/wallet" className="underline">Add Money</Link></p>
+                    ) : (
+                      <p className="text-xs text-ink/50">Instant 1-click checkout with wallet balance</p>
+                    )}
+                  </div>
+                </div>
+                <span className="text-xl">👛</span>
+              </label>
+            </div>
+          </div>
+
+          {/* Bill Summary (Zomato/Blinkit Style) */}
+          <div className="bg-white rounded-2xl border border-ink/10 p-4 text-xs space-y-3 shadow-xs">
+            <div className="flex items-center justify-between pb-2 border-b border-ink/10">
+              <div className="flex items-center gap-1.5 font-bold text-sm text-ink">
+                <span>🧾</span>
+                <span>Bill Summary</span>
+              </div>
+              {totalSavings > 0 && (
+                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                  Saving ₹{totalSavings.toFixed(0)}
+                </span>
+              )}
+            </div>
+
+            {/* Item Total */}
+            <div className="flex justify-between items-center text-ink/80">
+              <div>
+                <span className="font-medium">Item total</span>
+                {mrpSavings > 0 && (
+                  <p className="text-[10px] text-emerald-700">Saved ₹{mrpSavings.toFixed(0)} on MRP</p>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 font-bold">
+                {mrpSavings > 0 && (
+                  <span className="text-[11px] line-through text-ink/40">₹{mrpTotal.toFixed(0)}</span>
+                )}
+                <span>₹{itemsTotal.toFixed(2)}</span>
+              </div>
+            </div>
+
+            {/* Store Packaging Charges */}
+            <div className="flex justify-between items-start text-ink/80">
+              <div>
+                <span className="font-medium">Store packaging charges</span>
+                <p className="text-[10px] text-ink/45">This is decided & charged by the store/firm</p>
+              </div>
+              <span className="font-semibold text-ink">₹{packagingFee.toFixed(2)}</span>
+            </div>
+
+            {/* Delivery Partner Fee */}
+            <div className="flex justify-between items-start text-ink/80">
+              <div>
+                <span className="font-medium">Delivery partner fee</span>
+                <p className="text-[10px] text-ink/45">
+                  {isFreeDelivery ? `Free delivery unlocked on orders above ₹${freeThreshold}` : `Standard 15-minute quick delivery`}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {isFreeDelivery ? (
+                  <>
+                    <span className="line-through text-ink/40 font-semibold text-[11px]">₹{defaultFee}</span>
+                    <span className="font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded text-[11px]">FREE</span>
+                  </>
+                ) : (
+                  <span className="font-semibold text-ink">₹{deliveryFee.toFixed(2)}</span>
+                )}
+              </div>
+            </div>
+
+            {/* Platform Fee */}
+            <div className="flex justify-between items-start text-ink/80">
+              <div>
+                <span className="font-medium">Platform fee</span>
+                <p className="text-[10px] text-ink/45">Supports seamless app experience & tech</p>
+              </div>
+              <span className="font-semibold text-ink">₹{platformFee.toFixed(2)}</span>
+            </div>
+
+            {/* Pay on Delivery Fee (Interactive based on payment method) */}
+            {paymentMethod === 'COD' ? (
+              <div className="flex justify-between items-start text-ink/80 bg-amber-50/70 p-2.5 rounded-xl border border-amber-200">
+                <div>
+                  <span className="font-medium text-amber-900">Pay on delivery fee</span>
+                  <p className="text-[10px] text-amber-800">Applied for Cash on Delivery collection</p>
+                  <p className="text-[10px] text-emerald-700 font-semibold mt-0.5">💡 Tip: Switch to UPI to save ₹{codFeeRate}!</p>
+                </div>
+                <span className="font-bold text-amber-900">+₹{codFeeRate.toFixed(2)}</span>
+              </div>
+            ) : (
+              <div className="flex justify-between items-start text-ink/80 bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-200/50">
+                <div>
+                  <span className="font-medium text-emerald-900">Pay on delivery fee</span>
+                  <p className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1 mt-0.5">
+                    <span>🎉</span> You saved ₹{codFeeRate} by paying online now
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 font-bold">
+                  <span className="line-through text-ink/40 text-[11px]">₹{codFeeRate}</span>
+                  <span className="text-emerald-700 text-[11px] bg-white px-1.5 py-0.5 rounded border border-emerald-200">FREE</span>
+                </div>
+              </div>
+            )}
+
+            {/* Govt. Taxes (GST) */}
+            <div className="flex justify-between items-start text-ink/80">
+              <div>
+                <span className="font-medium">Govt. Taxes (GST)</span>
+                <p className="text-[10px] text-ink/45">Calculated automatically as per category tax slabs (0% on vegetables & produce)</p>
+              </div>
+              <span className="font-semibold text-ink">₹{calculatedGst.toFixed(2)}</span>
+            </div>
+
+            {/* Coupon Discount */}
+            {discount > 0 && (
+              <div className="flex justify-between items-center text-emerald-700 font-bold bg-emerald-50/70 p-2.5 rounded-xl border border-emerald-200/60">
+                <div>
+                  <span>Coupon Discount ({appliedPromo || 'PROMO'})</span>
+                  <p className="text-[10px] font-normal text-emerald-600">Promo discount applied</p>
+                </div>
+                <span>-₹{discount.toFixed(2)}</span>
+              </div>
+            )}
+
+            {/* Rider Tip */}
+            {tip > 0 && (
+              <div className="flex justify-between items-center text-amber-900 font-medium bg-amber-50/40 p-2.5 rounded-xl border border-amber-200/40">
+                <div>
+                  <span>Rider Tip</span>
+                  <p className="text-[10px] text-amber-700">100% transferred to delivery hero</p>
+                </div>
+                <span className="font-bold">₹{tip.toFixed(2)}</span>
+              </div>
+            )}
+
+            {/* Cash Round Off */}
+            {roundOff !== 0 && (
+              <div className="flex justify-between items-center text-ink/50 text-[11px] pt-1">
+                <span>Cash round off</span>
+                <span className="font-mono">{roundOff > 0 ? `+₹${roundOff.toFixed(2)}` : `-₹${Math.abs(roundOff).toFixed(2)}`}</span>
+              </div>
+            )}
+
+            {/* Final To Pay */}
+            <div className="flex justify-between items-center text-sm font-extrabold text-ink border-t border-ink/10 pt-3">
+              <div className="flex flex-col">
+                <span className="text-base text-forest">To Pay</span>
+                <span className="text-[10px] text-ink/40 font-normal">Inclusive of all taxes & charges</span>
+              </div>
+              <span className="text-xl text-forest font-extrabold">₹{grandTotal.toFixed(0)}</span>
+            </div>
+
+            {/* Savings Highlight Banner (Exact match to user reference image) */}
+            {totalSavings > 0 && (
+              <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl p-3 text-xs font-bold flex items-center gap-2 mt-2 shadow-2xs">
+                <span className="text-base">🎉</span>
+                <span className="leading-snug">
+                  You saved ₹{totalSavings.toFixed(0)} on this order{deliverySavings > 0 ? `, including ₹${defaultFee} with Free Delivery` : ''}!
+                </span>
+              </div>
+            )}
+          </div>
+
+          {error && <p className="text-red-600 text-sm bg-red-50 p-2.5 rounded-lg border border-red-200">{error}</p>}
+
+          <button
+            onClick={handlePlaceOrder}
+            disabled={placing || items.length === 0 || (paymentMethod === 'FTWallet' && walletBalance < grandTotal)}
+            className="w-full bg-mango text-forest font-bold rounded-xl py-3.5 text-base disabled:opacity-50 shadow-md hover:opacity-95 transition-opacity"
+          >
+            {placing
+              ? 'Opening Payment...'
+              : paymentMethod === 'UPI'
+                ? `Pay ₹${grandTotal.toFixed(0)} via ${upiApp === 'phonepe' ? 'PhonePe' : upiApp === 'paytm' ? 'Paytm' : 'Google Pay'} →`
+                : `Place Order · ₹${grandTotal.toFixed(0)}`}
+          </button>
+
+          <button onClick={() => setStep('address')} className="w-full text-center text-xs text-ink/50 underline py-1">
+            ← Go back to address
+          </button>
+        </div>
+      )}
+
+      {/* ========== STEP 3: UPI WAITING & REDIRECT SCREEN ========== */}
+      {step === 'upi_waiting' && pendingOrder && upiLinks && (
+        <div className="space-y-4 animate-in fade-in">
+          {/* Header Card */}
+          <div className="bg-white rounded-2xl border border-ink/10 p-5 text-center shadow-md space-y-3">
+            <div className="w-16 h-16 rounded-full bg-mango/20 text-forest mx-auto flex items-center justify-center text-3xl animate-bounce">
+              📲
+            </div>
+
+            <div>
+              <h3 className="text-lg font-bold text-ink">
+                Complete ₹{grandTotal.toFixed(0)} UPI Payment
+              </h3>
+              <p className="text-xs text-ink/60 mt-0.5">
+                Order #{pendingOrder.id.slice(0, 8)} · Paying to <strong className="text-forest">{storeMerchantName}</strong>
+              </p>
+            </div>
+
+            {/* Dynamic QR Code & Store UPI ID */}
+            <div className="bg-slate-50 border border-ink/10 rounded-2xl p-4 text-center space-y-2">
+              <p className="text-xs font-bold text-ink/80">Scan this QR code with any UPI App:</p>
+              
+              <div className="inline-block p-2.5 bg-white border border-ink/15 rounded-2xl shadow-sm">
+                <img
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(upiLinks.universal)}`}
+                  alt="FreshTokry UPI QR Code"
+                  className="w-48 h-48 mx-auto rounded-xl object-contain"
+                />
+              </div>
+
+              {/* Store UPI ID with 1-click copy */}
+              <div className="flex items-center justify-center gap-2 max-w-xs mx-auto bg-white border border-ink/15 p-2 rounded-xl text-xs font-mono">
+                <span className="text-ink/80 font-bold select-all truncate">{storeUpiId}</span>
+                <button
+                  type="button"
+                  onClick={copyUpiId}
+                  className="text-[11px] font-sans font-bold bg-forest text-cream px-2.5 py-1 rounded-lg hover:opacity-90 transition-opacity"
+                >
+                  {copiedUpi ? '✓ Copied!' : 'Copy UPI ID'}
+                </button>
+              </div>
+            </div>
+
+            {/* Direct 1-Click UPI App Launch Buttons */}
+            <div className="space-y-2 pt-1 text-left">
+              <p className="text-xs font-bold text-ink/80">Or Tap Your Preferred UPI App:</p>
+              
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <a
+                  href={getSelectedAppUrl('phonepe', pendingOrder.id)}
+                  className="w-full bg-[#5f259f] hover:bg-[#4b1d7d] text-white font-bold py-3 px-3 rounded-xl shadow-sm flex items-center justify-center gap-2 text-xs transition-transform active:scale-98"
+                >
+                  <span className="text-base">🟣</span>
+                  <span>Pay via PhonePe</span>
+                </a>
+
+                <a
+                  href={getSelectedAppUrl('paytm', pendingOrder.id)}
+                  className="w-full bg-[#002e6e] hover:bg-[#002252] text-white font-bold py-3 px-3 rounded-xl shadow-sm flex items-center justify-center gap-2 text-xs transition-transform active:scale-98"
+                >
+                  <span className="text-base">🔵</span>
+                  <span>Pay via Paytm</span>
+                </a>
+
+                <a
+                  href={getSelectedAppUrl('gpay', pendingOrder.id)}
+                  className="w-full bg-[#1a73e8] hover:bg-[#1557b0] text-white font-bold py-3 px-3 rounded-xl shadow-sm flex items-center justify-center gap-2 text-xs transition-transform active:scale-98"
+                >
+                  <span className="text-base">🟢</span>
+                  <span>Pay via Google Pay</span>
+                </a>
+              </div>
+
+              <a
+                href={upiLinks.universal}
+                className="w-full py-2.5 border border-forest/30 text-forest bg-forest/5 rounded-xl text-center text-xs font-bold hover:bg-forest/10 block"
+              >
+                ⚡ Open Any Other UPI App (CRED, BHIM, Axis, iMobile)
+              </a>
+            </div>
+
+            {/* Helpful Notice about Google Pay self-transfer / Add bank account */}
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-left space-y-1">
+              <p className="font-bold text-amber-900 text-xs flex items-center gap-1.5">
+                <span>💡</span> Google Pay 'Add bank account' Tip:
+              </p>
+              <p className="text-[11px] text-amber-800 leading-relaxed">
+                Agar Google Pay me <em>'Add bank account'</em> ya <em>'Could not load banking name'</em> aaye, to iska matlab hai ki aapke usi phone/number par ye merchant UPI ID link hai. Kripya <strong>PhonePe</strong> ya <strong>Paytm</strong> button se pay karein ya upar diye gaye <strong>QR Code ko scan</strong> karke payment complete karein.
+              </p>
+            </div>
+          </div>
+
+          {error && <p className="text-red-600 text-sm bg-red-50 p-2.5 rounded-lg border border-red-200">{error}</p>}
+
+          {/* Action Buttons: Confirm Paid or Switch to COD */}
+          <div className="space-y-2 pt-2">
+            <button
+              onClick={handleConfirmUpiPaid}
+              disabled={placing}
+              className="w-full bg-emerald-600 text-white font-bold py-3.5 px-4 rounded-xl shadow-md text-sm hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+            >
+              {placing ? 'Verifying...' : '✅ I Have Completed Payment (Track Order)'}
+            </button>
+
+            <button
+              onClick={handleSwitchToCod}
+              disabled={placing}
+              className="w-full bg-white border border-forest text-forest font-semibold py-2.5 px-4 rounded-xl text-xs hover:bg-forest/5 transition-colors"
+            >
+              💵 Pay Cash on Delivery (COD) Instead
+            </button>
+
+            <button
+              onClick={handleCancelPendingOrder}
+              disabled={placing}
+              className="w-full text-center text-xs text-red-500 hover:text-red-700 py-1"
+            >
+              ✕ Cancel this order & change payment method
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
