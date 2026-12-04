@@ -33,7 +33,7 @@ jobs:
       - name: Install dependencies & build web bundle
         working-directory: ${{ matrix.app_dir }}
         run: |
-          npm ci || npm install
+          npm install --no-audit --no-fund --legacy-peer-deps
           npm run build
           npx cap sync ios
 
