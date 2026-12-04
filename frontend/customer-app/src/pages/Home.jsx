@@ -15,6 +15,12 @@ export default function Home() {
   const [selectedProduct, setSelectedProduct] = useState(null)
   const [modalUnitIdx, setModalUnitIdx] = useState(0)
   const [modalCuttingPref, setModalCuttingPref] = useState('Whole (No Cut)')
+  const [iosModalApp, setIosModalApp] = useState(null)
+
+  const customerApkUrl = storeSettings?.customerApkUrl || 'https://github.com/Pankajsh2011/blinkit-clone/releases/latest/download/FreshTokry-Customer.apk'
+  const partnerApkUrl = storeSettings?.partnerApkUrl || 'https://github.com/Pankajsh2011/blinkit-clone/releases/latest/download/FreshTokry-Partner.apk'
+  const customerIosUrl = storeSettings?.customerIosUrl || 'https://github.com/Pankajsh2011/blinkit-clone/releases/latest/download/FreshTokry-Customer.ipa'
+  const partnerIosUrl = storeSettings?.partnerIosUrl || 'https://github.com/Pankajsh2011/blinkit-clone/releases/latest/download/FreshTokry-Partner.ipa'
 
   useEffect(() => {
     getCategories().then(setCategories).catch((e) => setError(e.message))
@@ -146,6 +152,149 @@ export default function Home() {
           <p className="col-span-full text-center text-ink/50 text-sm py-10">No products found.</p>
         )}
       </div>
+
+      {/* 📱 DOWNLOAD APP & BECOME A DELIVERY PARTNER SECTION */}
+      <section id="download-apps" className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-5">
+        {/* Customer App Download Card */}
+        <div className="bg-gradient-to-br from-forest to-emerald-900 text-cream rounded-2xl p-6 shadow-lg flex flex-col justify-between relative overflow-hidden">
+          <div className="flex items-start gap-4">
+            <img src="/logo.png" alt="FreshTokry App" className="w-16 h-16 rounded-2xl bg-white p-1 shadow-md flex-shrink-0 object-contain" />
+            <div>
+              <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider bg-mango text-forest px-2.5 py-0.5 rounded-full mb-1.5">
+                Customer Mobile App
+              </span>
+              <h3 className="text-lg sm:text-xl font-bold leading-snug">Order Groceries in 10 Mins!</h3>
+              <p className="text-xs text-cream/80 mt-1">
+                Fast checkout, live order tracking &amp; exclusive app-only deals right on your phone.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5 mt-5">
+            <a
+              href={customerApkUrl}
+              download="FreshTokry-Customer.apk"
+              className="flex-1 min-w-[150px] bg-mango hover:bg-amber-400 text-forest font-extrabold text-xs sm:text-sm py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all"
+            >
+              <span>🤖</span> Download Android APK
+            </a>
+            <button
+              type="button"
+              onClick={() => setIosModalApp({
+                name: 'FreshTokry Customer App',
+                webUrl: 'https://freshtokry.com',
+                ipaUrl: customerIosUrl,
+                logo: '/logo.png'
+              })}
+              className="flex-1 min-w-[140px] bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs sm:text-sm py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 active:scale-95 transition-all"
+            >
+              <span>🍎</span> iOS / iPhone App
+            </button>
+          </div>
+        </div>
+
+        {/* Become a Delivery Partner Banner */}
+        <div className="bg-gradient-to-br from-orange-500 via-orange-600 to-amber-700 text-white rounded-2xl p-6 shadow-lg flex flex-col justify-between relative overflow-hidden">
+          <div className="flex items-start gap-4">
+            <img src="/partner-logo.png" alt="FreshTokry Partner" className="w-16 h-16 rounded-2xl bg-white p-1 shadow-md flex-shrink-0 object-contain" />
+            <div>
+              <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider bg-white text-orange-700 px-2.5 py-0.5 rounded-full mb-1.5">
+                🛵 Become a Delivery Partner
+              </span>
+              <h3 className="text-lg sm:text-xl font-bold leading-snug">Earn Weekly &amp; Instant Payouts!</h3>
+              <p className="text-xs text-white/90 mt-1">
+                Join FreshTokry rider fleet with flexible hours, daily incentives &amp; instant bank withdrawals.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 mt-5">
+            <a
+              href="https://partner.freshtokry.com"
+              target="_blank"
+              rel="noreferrer"
+              className="w-full sm:w-auto flex-1 bg-white hover:bg-orange-50 text-orange-700 font-extrabold text-xs sm:text-sm py-2.5 px-4 rounded-xl flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all"
+            >
+              <span>🚀</span> Join / Open Partner App ↗
+            </a>
+            <a
+              href={partnerApkUrl}
+              download="FreshTokry-Partner.apk"
+              className="flex-1 min-w-[135px] bg-black/25 hover:bg-black/35 border border-white/25 text-white font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+            >
+              <span>🤖</span> Partner APK
+            </a>
+            <button
+              type="button"
+              onClick={() => setIosModalApp({
+                name: 'FreshTokry Delivery Partner',
+                webUrl: 'https://partner.freshtokry.com',
+                ipaUrl: partnerIosUrl,
+                logo: '/partner-logo.png'
+              })}
+              className="flex-1 min-w-[120px] bg-black/25 hover:bg-black/35 border border-white/25 text-white font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 active:scale-95 transition-all"
+            >
+              <span>🍎</span> Partner iOS
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 🍎 iOS / iPhone Install Modal */}
+      {iosModalApp && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          onClick={() => setIosModalApp(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-ink"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <img src={iosModalApp.logo} alt={iosModalApp.name} className="w-12 h-12 rounded-full border border-ink/10 object-contain" />
+                <div>
+                  <h3 className="font-bold text-base leading-tight">{iosModalApp.name}</h3>
+                  <p className="text-xs text-ink/60">Install on iPhone / iPad (iOS)</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIosModalApp(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-slate-50 border border-ink/10 rounded-xl p-4 space-y-2 text-xs text-ink/80">
+              <p className="font-bold text-forest text-sm">Option 1: Instant iPhone App Install (Recommended)</p>
+              <p>1. Open <strong>{iosModalApp.webUrl.replace('https://', '')}</strong> in <strong>Safari</strong> on your iPhone.</p>
+              <p>2. Tap the <strong>Share (⬆️)</strong> button at the bottom of Safari.</p>
+              <p>3. Tap <strong>&ldquo;Add to Home Screen&rdquo;</strong> → <strong>Add</strong>. It installs just like a native iOS app!</p>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <a
+                href={iosModalApp.webUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="w-full bg-forest text-cream font-bold text-sm py-2.5 rounded-xl text-center hover:opacity-90"
+              >
+                Open {iosModalApp.webUrl.replace('https://', '')} in Safari ↗
+              </a>
+              <a
+                href={iosModalApp.ipaUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="w-full bg-slate-100 hover:bg-slate-200 text-ink font-semibold text-xs py-2.5 rounded-xl text-center"
+              >
+                🍎 Download iOS (.ipa) Build / App Store Link ↗
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 🌟 ENHANCED PRODUCT DETAILS MODAL (Safe for Mobile Back button & Full Details) */}
       {selectedProduct && (

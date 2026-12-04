@@ -89,7 +89,22 @@ export default function NavBar() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <a
+            href="/#download-apps"
+            onClick={(e) => {
+              const el = document.getElementById('download-apps')
+              if (el) {
+                e.preventDefault()
+                el.scrollIntoView({ behavior: 'smooth' })
+              }
+            }}
+            className="text-xs font-bold bg-white/15 hover:bg-white/25 text-cream px-2.5 sm:px-3 py-1.5 rounded-full flex items-center gap-1 transition-colors"
+            title="Download Mobile App or Join as Partner"
+          >
+            <span>📱</span>
+            <span className="hidden sm:inline">Get App</span>
+          </a>
           {user ? (
             <div className="relative">
               <button onClick={() => setShowAccount(!showAccount)} className="text-sm text-cream/90 hover:text-cream font-bold px-3 py-1.5 flex items-center gap-1 transition-colors">
