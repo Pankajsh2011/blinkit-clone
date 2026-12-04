@@ -4,3 +4,10 @@ __pycache__/
 *.pyc
 .env
 .DS_Store
+.firebase/
+APKs/
+**/android/app/build/
+**/android/.gradle/
+**/android/.idea/
+**/ios/App/build/
+**/ios/App/Pods/
