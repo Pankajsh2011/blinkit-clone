@@ -22,14 +22,14 @@ async function send({ to, message }) {
     headers.Authorization = `Basic ${token}`;
   }
 
+  const payload = url.includes('/3rdparty/v1')
+    ? { textMessage: { text: message }, phoneNumbers: [to] }
+    : { message, phoneNumbers: [to] };
+
   const response = await fetch(url, {
     method: 'POST',
     headers,
-    body: JSON.stringify({
-      textMessage: { text: message },
-      message,
-      phoneNumbers: [to],
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!response.ok) {
