@@ -22,8 +22,13 @@ async function send({ to, message }) {
     headers.Authorization = `Basic ${token}`;
   }
 
+  const simNumber = process.env.ANDROID_GATEWAY_SIM ? Number(process.env.ANDROID_GATEWAY_SIM) : undefined;
   const payload = url.includes('/3rdparty/v1')
-    ? { textMessage: { text: message }, phoneNumbers: [to] }
+    ? {
+        textMessage: { text: message },
+        phoneNumbers: [to],
+        ...(Number.isFinite(simNumber) ? { simNumber } : {}),
+      }
     : { message, phoneNumbers: [to] };
 
   const response = await fetch(url, {
