@@ -1,0 +1,25 @@
+{
+  "name": "free-sms-gateway",
+  "version": "1.0.0",
+  "description": "Self-hosted Free SMS & OTP Gateway REST API supporting Android SIM Gateway, Textbelt, ADB, and Local Mock mode.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test tests/api.test.js"
+  },
+  "keywords": [
+    "sms-gateway",
+    "otp",
+    "android-sms",
+    "textbelt",
+    "express",
+    "free-sms"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  }
+}

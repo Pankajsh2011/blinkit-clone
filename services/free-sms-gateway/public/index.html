@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Free SMS Gateway Dashboard</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #f4f8fd; color: #0f1e36; padding: 24px; }
+    .wrap { max-width: 900px; margin: 0 auto; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .badge { background: #eaf4ff; color: #1565c0; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .card { background: #fff; border: 1px solid #e2ecf5; border-radius: 14px; padding: 18px; }
+    h2 { margin: 0 0 12px; font-size: 16px; }
+    label { display: block; font-size: 12px; font-weight: 600; margin: 10px 0 4px; color: #5b6b82; }
+    input, textarea, select { width: 100%; padding: 9px 11px; border: 1px solid #cfe3fa; border-radius: 8px; font-size: 14px; }
+    button { margin-top: 12px; width: 100%; background: #1565c0; color: #fff; border: 0; padding: 10px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    button:hover { background: #0d47a1; }
+    pre { background: #0f1e36; color: #e2e8f0; padding: 12px; border-radius: 10px; overflow: auto; font-size: 12px; max-height: 260px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <h1 style="margin:0;font-size:22px;">Free SMS & OTP Gateway</h1>
+        <small style="color:#5b6b82;">Self-hosted REST API (Mock • Android SIM Gateway • Textbelt)</small>
+      </div>
+      <span id="statusBadge" class="badge">Checking...</span>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <label>API Key (from .env <code>API_KEY</code>)</label>
+      <input id="apiKey" value="changeme-local-key" />
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Send SMS</h2>
+        <label>Phone Number</label>
+        <input id="smsTo" placeholder="+919876543210" />
+        <label>Provider</label>
+        <select id="smsProvider">
+          <option value="mock">mock (Local Free Simulator)</option>
+          <option value="android-gateway">android-gateway (Your Phone SIM)</option>
+          <option value="textbelt">textbelt (1 Free/day)</option>
+        </select>
+        <label>Message</label>
+        <textarea id="smsMsg" rows="3" placeholder="Hello from Global HR Solutions!"></textarea>
+        <button onclick="sendSms()">Send SMS</button>
+      </div>
+
+      <div class="card">
+        <h2>Send & Verify OTP</h2>
+        <label>Phone Number</label>
+        <input id="otpPhone" placeholder="+919876543210" />
+        <button onclick="sendOtp()">Generate & Send OTP</button>
+        <label>Enter OTP Code</label>
+        <input id="otpCode" placeholder="6-digit code" />
+        <button onclick="verifyOtp()" style="background:#16a34a;">Verify OTP</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2>Live Response & Logs</h2>
+        <button onclick="loadLogs()" style="width:auto;margin:0;padding:6px 12px;font-size:12px;">Refresh Logs</button>
+      </div>
+      <pre id="output">Ready.</pre>
+    </div>
+  </div>
+
+  <script>
+    const out = document.getElementById('output');
+    const keyInput = document.getElementById('apiKey');
+
+    async function api(path, method = 'GET', body) {
+      const res = await fetch(path, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': keyInput.value.trim(),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data = await res.json();
+      out.textContent = JSON.stringify(data, null, 2);
+      return data;
+    }
+
+    async function checkHealth() {
+      const res = await fetch('/api/health');
+      const data = await res.json();
+      document.getElementById('statusBadge').textContent =
+        `Online • Provider: ${data.activeProvider}`;
+    }
+
+    function sendSms() {
+      api('/api/sms/send', 'POST', {
+        to: document.getElementById('smsTo').value,
+        message: document.getElementById('smsMsg').value,
+        provider: document.getElementById('smsProvider').value,
+      });
+    }
+
+    async function sendOtp() {
+      const data = await api('/api/otp/send', 'POST', {
+        phone: document.getElementById('otpPhone').value,
+        appName: 'Global HR Solutions',
+      });
+      if (data.devOtp) document.getElementById('otpCode').value = data.devOtp;
+    }
+
+    function verifyOtp() {
+      api('/api/otp/verify', 'POST', {
+        phone: document.getElementById('otpPhone').value,
+        code: document.getElementById('otpCode').value,
+      });
+    }
+
+    function loadLogs() { api('/api/sms/logs'); }
+
+    checkHealth();
+  </script>
+</body>
+</html>
