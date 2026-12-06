@@ -3,12 +3,17 @@
  * (https://github.com/capcom6/android-sms-gateway) running on your Android phone.
  */
 async function send({ to, message }) {
-  const url = process.env.ANDROID_GATEWAY_URL;
+  let url = (process.env.ANDROID_GATEWAY_URL || '').trim();
   const user = process.env.ANDROID_GATEWAY_USER || '';
   const pass = process.env.ANDROID_GATEWAY_PASS || '';
 
   if (!url) {
     throw new Error('ANDROID_GATEWAY_URL is not configured in .env');
+  }
+
+  // Normalize sms-gate.app cloud endpoint (/3rdparty/v1/messages)
+  if (url.includes('api.sms-gate.app') && url.endsWith('/message')) {
+    url = url + 's';
   }
 
   const headers = { 'Content-Type': 'application/json' };
@@ -21,6 +26,7 @@ async function send({ to, message }) {
     method: 'POST',
     headers,
     body: JSON.stringify({
+      textMessage: { text: message },
       message,
       phoneNumbers: [to],
     }),
