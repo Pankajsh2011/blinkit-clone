@@ -193,7 +193,8 @@ export default function Products({ user }) {
               mrp: parseFloat(row.mrp) || parseFloat(row.selling_price),
               selling_price: parseFloat(row.selling_price),
               description: row.description || '',
-              image_url: row.image_url || ''
+              image_url: row.image_url || '',
+              ...(isVendor && vendorStoreId ? { storeId: vendorStoreId } : {})
             })
             count++
           } catch(err) { console.error(err) }
@@ -224,9 +225,9 @@ export default function Products({ user }) {
     setBulkLoading(false)
   }
 
-  // Scope products for vendor
+  // Scope products strictly for vendor (never leak other vendors' or unowned products)
   const scopedProducts = isVendor
-    ? products.filter((p) => !p.storeId || p.storeId === vendorStoreId)
+    ? products.filter((p) => p.storeId === vendorStoreId)
     : products
 
   // Filtered Products
@@ -253,7 +254,7 @@ export default function Products({ user }) {
       <div className="grid grid-cols-3 gap-3">
         <div className="bg-white p-3.5 rounded-xl border border-ink/10 shadow-sm">
           <p className="text-xs text-ink/50 font-bold uppercase">Total Products</p>
-          <p className="text-xl font-bold text-ink mt-0.5">{products.length}</p>
+          <p className="text-xl font-bold text-ink mt-0.5">{scopedProducts.length}</p>
         </div>
         <div className="bg-white p-3.5 rounded-xl border border-ink/10 shadow-sm">
           <p className="text-xs text-green-700 font-bold uppercase">Active Catalog</p>

@@ -248,7 +248,7 @@ export default function App() {
           <Route path="/customers" element={isVendor ? <Orders user={adminUser} /> : <Customers />} />
           <Route path="/products" element={<Products user={adminUser} />} />
           <Route path="/categories" element={<Categories />} />
-          <Route path="/inventory" element={<Inventory />} />
+          <Route path="/inventory" element={<Inventory user={adminUser} />} />
           <Route path="/stores" element={isVendor ? <VendorSettlements user={adminUser} /> : <DarkStores />} />
           <Route path="/settlements" element={<VendorSettlements user={adminUser} />} />
           <Route path="/settings" element={isVendor ? <VendorSettlements user={adminUser} /> : <Settings />} />

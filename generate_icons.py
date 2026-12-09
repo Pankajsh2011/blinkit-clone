@@ -3,8 +3,8 @@ from PIL import Image
 
 apps = [
     (r'F:/blinkit-clone/frontend/customer-app', r'F:/blinkit-clone/frontend/customer-app/public/logo.png', '#016914', (1, 105, 20)),
-    (r'F:/blinkit-clone/frontend/delivery-app', r'F:/blinkit-clone/frontend/delivery-app/public/logo.png', '#EA580C', (234, 88, 12)),
-    (r'F:/blinkit-clone/frontend/admin-dashboard', r'F:/blinkit-clone/frontend/admin-dashboard/public/logo.png', '#1D4ED8', (29, 78, 216))
+    (r'F:/blinkit-clone/frontend/delivery-app', r'F:/blinkit-clone/frontend/delivery-app/public/logo.png', '#016914', (1, 105, 20)),
+    (r'F:/blinkit-clone/frontend/admin-dashboard', r'F:/blinkit-clone/frontend/admin-dashboard/public/logo.png', '#016914', (1, 105, 20))
 ]
 
 foreground_sizes = {

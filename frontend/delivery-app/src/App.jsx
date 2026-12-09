@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { auth, db, storage } from './lib/firebase.js'
+import { sendSmsOtp, verifySmsOtp, extract10DigitPhone } from './lib/smsGateway.js'
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut, RecaptchaVerifier, signInWithPhoneNumber, sendEmailVerification, sendPasswordResetEmail } from 'firebase/auth'
 import { doc, onSnapshot, query, collection, where, setDoc, addDoc, updateDoc, serverTimestamp, writeBatch, increment, getDoc } from 'firebase/firestore'
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
@@ -110,6 +111,8 @@ export default function App() {
   const [otp, setOtp] = useState('')
   const [otpSent, setOtpSent] = useState(false)
   const [confirmationResult, setConfirmationResult] = useState(null)
+  const [devOtpHint, setDevOtpHint] = useState('')
+  const [otpBusy, setOtpBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   
   // KYC Form state
@@ -393,26 +396,58 @@ export default function App() {
     e.preventDefault()
     setError(null)
     setMsg(null)
+    setDevOtpHint('')
+    setOtpBusy(true)
     try {
-      if (!window.recaptchaVerifier) {
-        window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', { size: 'invisible' })
-      }
-      const confirmation = await signInWithPhoneNumber(auth, phone, window.recaptchaVerifier)
-      setConfirmationResult(confirmation)
+      const res = await sendSmsOtp(phone, 'FreshTokry Partner')
       setOtpSent(true)
-      setMsg("OTP sent to your phone via SMS!")
+      setMsg(`OTP ${res.phone} par bhej diya gaya hai!`)
+      if (res.devOtp) setDevOtpHint(res.devOtp)
     } catch (err) {
       setError(err.message)
+    } finally {
+      setOtpBusy(false)
     }
   }
 
   async function handleVerifyOtp(e) {
     e.preventDefault()
     setError(null)
+    setMsg(null)
+    setOtpBusy(true)
     try {
-      await confirmationResult.confirm(otp)
+      await verifySmsOtp(phone, otp)
+      const digits = extract10DigitPhone(phone)
+      const otpEmail = `partner_${digits}@otp.freshtokry.com`
+      const otpPass = `FT_PARTNER_OTP_#${digits}_2026!`
+      let credUser = null
+      try {
+        const cred = await signInWithEmailAndPassword(auth, otpEmail, otpPass)
+        credUser = cred.user
+      } catch (authErr) {
+        if (authErr.code === 'auth/user-not-found' || authErr.code === 'auth/invalid-credential') {
+          const cred = await createUserWithEmailAndPassword(auth, otpEmail, otpPass)
+          credUser = cred.user
+          try {
+            await updateProfile(credUser, { displayName: `${name || 'FreshTokry Partner'}|delivery_partner` })
+          } catch (_) {}
+        } else {
+          throw authErr
+        }
+      }
+      if (credUser) {
+        await setDoc(doc(db, 'users', credUser.uid), {
+          phone: digits,
+          email: otpEmail,
+          role: 'delivery_partner',
+          authMethod: 'sms-otp',
+          lastLogin: serverTimestamp()
+        }, { merge: true })
+      }
     } catch (err) {
       setError(err.message)
+    } finally {
+      setOtpBusy(false)
     }
   }
 
@@ -1011,61 +1046,148 @@ export default function App() {
           <div className="text-center mb-6">
             <img src="/logo.png" alt="FreshTokry Partner" className="w-20 h-20 mx-auto object-contain rounded-full shadow-md mb-2 bg-white p-0.5" />
             <h1 className="font-display text-2xl font-bold mt-1">FreshTokry <span className="text-mango">Partner</span></h1>
-            <p className="text-xs text-ink/50">{mode === 'login' ? 'Direct Email Login' : 'Register as a new Delivery Partner'}</p>
+            <p className="text-xs text-ink/50">
+              {method === 'phone' ? 'Mobile OTP Verification' : (mode === 'login' ? 'Direct Email Login' : 'Register as a new Delivery Partner')}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl mb-4">
+            <button
+              type="button"
+              onClick={() => { setMethod('phone'); setError(null); setMsg(null); }}
+              className={`py-2 text-xs font-bold rounded-lg transition-all ${method === 'phone' ? 'bg-mango text-forest shadow-sm' : 'text-ink/70 hover:text-ink'}`}
+            >
+              📱 Mobile OTP
+            </button>
+            <button
+              type="button"
+              onClick={() => { setMethod('email'); setError(null); setMsg(null); }}
+              className={`py-2 text-xs font-bold rounded-lg transition-all ${method === 'email' ? 'bg-mango text-forest shadow-sm' : 'text-ink/70 hover:text-ink'}`}
+            >
+              📧 Email Login
+            </button>
           </div>
 
           {msg && <p className="text-green-700 bg-green-50 p-2.5 rounded-lg text-xs font-semibold mb-4 border border-green-200">{msg}</p>}
+          {devOtpHint && (
+            <p className="text-amber-800 bg-amber-50 p-2.5 rounded-lg text-xs font-bold mb-4 border border-amber-200">
+              Dev / Mock OTP: <span className="font-mono text-sm tracking-widest">{devOtpHint}</span>
+            </p>
+          )}
           {error && <p className="text-red-700 bg-red-50 p-2.5 rounded-lg text-xs font-semibold mb-4 border border-red-200">{error}</p>}
 
-          <form onSubmit={handleEmailSubmit}>
-            <div className="mb-3">
-              <label className="text-xs font-bold text-ink/70 block mb-1">Partner Email</label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="partner@freshtokry.com"
-                className="w-full border border-ink/20 rounded-lg p-2.5 text-sm outline-none focus:border-forest"
-                required
-              />
-            </div>
-
-            <div className="mb-2">
-              <label className="text-xs font-bold text-ink/70 block mb-1">Password</label>
-              <input
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                type="password"
-                placeholder="Enter password"
-                className="w-full border border-ink/20 rounded-lg p-2.5 text-sm outline-none focus:border-forest"
-                required
-              />
-            </div>
-
-            {mode === 'login' && (
-              <div className="flex justify-end mb-3">
+          {method === 'phone' ? (
+            !otpSent ? (
+              <form onSubmit={handleSendOtp}>
+                <div className="mb-4">
+                  <label className="text-xs font-bold text-ink/70 block mb-1">Partner Mobile Number</label>
+                  <input
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+91 9876543210"
+                    className="w-full border border-ink/20 rounded-lg p-2.5 text-sm outline-none focus:border-forest"
+                    required
+                  />
+                </div>
+                <button
+                  disabled={otpBusy}
+                  className="w-full bg-mango text-forest font-bold rounded-xl py-3 text-sm mb-2 hover:opacity-90 shadow-sm disabled:opacity-60"
+                >
+                  {otpBusy ? 'Sending OTP...' : 'Send OTP 📱'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleVerifyOtp}>
+                <p className="text-xs text-ink/70 mb-2">
+                  OTP sent to <strong>{phone}</strong>{' '}
+                  <button
+                    type="button"
+                    onClick={() => { setOtpSent(false); setOtp(''); setDevOtpHint(''); }}
+                    className="text-forest font-bold underline ml-1"
+                  >
+                    Change
+                  </button>
+                </p>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value)}
+                  placeholder="Enter 6-digit OTP"
+                  maxLength={6}
+                  className="w-full border border-ink/20 rounded-lg p-3 text-center tracking-widest font-mono text-base mb-4 outline-none focus:border-forest"
+                  required
+                />
+                <button
+                  disabled={otpBusy}
+                  className="w-full bg-mango text-forest font-bold rounded-xl py-3 text-sm mb-2 hover:opacity-90 shadow-sm disabled:opacity-60"
+                >
+                  {otpBusy ? 'Verifying...' : 'Verify & Log in ➔'}
+                </button>
                 <button
                   type="button"
-                  onClick={handleForgotPassword}
-                  className="text-xs text-forest hover:underline font-semibold"
+                  onClick={handleSendOtp}
+                  disabled={otpBusy}
+                  className="w-full text-xs text-forest font-bold hover:underline py-1.5"
                 >
-                  Forgot Password?
+                  Resend OTP
                 </button>
-              </div>
-            )}
+              </form>
+            )
+          ) : (
+            <>
+              <form onSubmit={handleEmailSubmit}>
+                <div className="mb-3">
+                  <label className="text-xs font-bold text-ink/70 block mb-1">Partner Email</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="partner@freshtokry.com"
+                    className="w-full border border-ink/20 rounded-lg p-2.5 text-sm outline-none focus:border-forest"
+                    required
+                  />
+                </div>
 
-            <button className="w-full bg-mango text-forest font-bold rounded-xl py-3 text-sm mb-2 hover:opacity-90 shadow-sm mt-2">
-              {mode === 'login' ? 'Direct Log in ➔' : 'Create Partner Account'}
-            </button>
-          </form>
+                <div className="mb-2">
+                  <label className="text-xs font-bold text-ink/70 block mb-1">Password</label>
+                  <input
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    type="password"
+                    placeholder="Enter password"
+                    className="w-full border border-ink/20 rounded-lg p-2.5 text-sm outline-none focus:border-forest"
+                    required
+                  />
+                </div>
 
-          <button
-            type="button"
-            onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
-            className="w-full text-xs text-forest font-bold underline mt-4 text-center block"
-          >
-            {mode === 'login' ? 'New partner? Create an account' : 'Already have an account? Log in'}
-          </button>
+                {mode === 'login' && (
+                  <div className="flex justify-end mb-3">
+                    <button
+                      type="button"
+                      onClick={handleForgotPassword}
+                      className="text-xs text-forest hover:underline font-semibold"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
+                )}
+
+                <button className="w-full bg-mango text-forest font-bold rounded-xl py-3 text-sm mb-2 hover:opacity-90 shadow-sm mt-2">
+                  {mode === 'login' ? 'Direct Log in ➔' : 'Create Partner Account'}
+                </button>
+              </form>
+
+              <button
+                type="button"
+                onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
+                className="w-full text-xs text-forest font-bold underline mt-4 text-center block"
+              >
+                {mode === 'login' ? 'New partner? Create an account' : 'Already have an account? Log in'}
+              </button>
+            </>
+          )}
         </div>
       </div>
     )

@@ -3,20 +3,29 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { auth } from '../lib/firebase.js'
 import { updateProfile } from 'firebase/auth'
+import { sendSmsOtp, verifySmsOtp } from '../lib/smsGateway.js'
 
 export default function Login() {
+  const [authTab, setAuthTab] = useState('otp') // 'otp' | 'email'
   const [mode, setMode] = useState('login') // 'login' | 'register'
-  
+
+  const [otpPhone, setOtpPhone] = useState('')
+  const [otpName, setOtpName] = useState('')
+  const [otpCode, setOtpCode] = useState('')
+  const [otpSent, setOtpSent] = useState(false)
+  const [devOtpHint, setDevOtpHint] = useState('')
+  const [otpBusy, setOtpBusy] = useState(false)
+
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
-  
+
   const [error, setError] = useState(null)
   const [msg, setMsg] = useState(null)
   const navigate = useNavigate()
-  const { user, loginWithEmail, registerWithEmail } = useAuth()
+  const { user, loginWithEmail, registerWithEmail, loginWithPhoneOtp } = useAuth()
 
   useEffect(() => {
     if (user) {
@@ -25,10 +34,44 @@ export default function Login() {
   }, [user, navigate])
 
   useEffect(() => {
-    // Clear states on mode change
+    // Clear states on mode/tab change
     setError(null)
     setMsg(null)
-  }, [mode])
+  }, [mode, authTab])
+
+  async function handleSendPhoneOtp(e) {
+    e.preventDefault()
+    setError(null)
+    setMsg(null)
+    setDevOtpHint('')
+    setOtpBusy(true)
+    try {
+      const res = await sendSmsOtp(otpPhone, 'FreshTokry')
+      setOtpSent(true)
+      setMsg(`OTP ${res.phone} par bhej diya gaya hai!`)
+      if (res.devOtp) setDevOtpHint(res.devOtp)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setOtpBusy(false)
+    }
+  }
+
+  async function handleVerifyPhoneOtp(e) {
+    e.preventDefault()
+    setError(null)
+    setMsg(null)
+    setOtpBusy(true)
+    try {
+      await verifySmsOtp(otpPhone, otpCode)
+      await loginWithPhoneOtp(otpPhone, otpName)
+      navigate('/')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setOtpBusy(false)
+    }
+  }
 
   async function handleEmailSubmit(e) {
     e.preventDefault()
@@ -80,40 +123,132 @@ export default function Login() {
     <div className="max-w-sm mx-auto bg-white rounded-xl2 border border-ink/10 p-6 shadow-sm mt-10">
       <div className="flex flex-col items-center mb-4">
         <img src="/logo.png" alt="FreshTokry" className="w-20 h-20 object-contain rounded-full shadow-md mb-2 bg-white p-0.5" />
-        <h2 className="text-2xl font-bold text-ink">{mode === 'login' ? 'Log in' : 'Create account'}</h2>
+        <h2 className="text-2xl font-bold text-ink">
+          {authTab === 'otp' ? 'Mobile OTP Login' : (mode === 'login' ? 'Log in' : 'Create account')}
+        </h2>
         <p className="text-xs text-ink/60 mt-0.5">Fresh Vegis &amp; Groceries in Minutes</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl mb-4">
+        <button
+          type="button"
+          onClick={() => setAuthTab('otp')}
+          className={`py-2 text-xs font-bold rounded-lg transition-all ${authTab === 'otp' ? 'bg-forest text-cream shadow-sm' : 'text-ink/70 hover:text-ink'}`}
+        >
+          📱 Mobile OTP
+        </button>
+        <button
+          type="button"
+          onClick={() => setAuthTab('email')}
+          className={`py-2 text-xs font-bold rounded-lg transition-all ${authTab === 'email' ? 'bg-forest text-cream shadow-sm' : 'text-ink/70 hover:text-ink'}`}
+        >
+          📧 Email Login
+        </button>
       </div>
       
       {msg && <p className="text-green-700 bg-green-50 p-2.5 rounded-lg text-xs font-semibold mb-4 border border-green-200">{msg}</p>}
+      {devOtpHint && (
+        <p className="text-amber-800 bg-amber-50 p-2.5 rounded-lg text-xs font-bold mb-4 border border-amber-200">
+          Dev / Mock OTP: <span className="font-mono text-sm tracking-widest">{devOtpHint}</span>
+        </p>
+      )}
       {error && <p className="text-red-700 bg-red-50 p-2.5 rounded-lg text-xs font-semibold mb-4 border border-red-200">{error}</p>}
 
-      <form onSubmit={handleEmailSubmit}>
-        {mode === 'register' && (
-          <>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full Name *" className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile Number (10 digits) *" maxLength={10} className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
-            <textarea value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Complete Delivery Address (Flat/House No, Area, City) *" rows={2} className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
-          </>
-        )}
-        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email Address" className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
-        <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password" className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-2 outline-none focus:border-forest" required />
-        
-        {mode === 'login' && (
-          <div className="flex justify-end mb-4">
-            <button type="button" onClick={handleForgotPassword} className="text-xs text-forest hover:underline font-semibold">Forgot Password?</button>
-          </div>
-        )}
-        
-        <button className={`w-full bg-forest text-cream font-bold rounded-xl py-3.5 text-sm mb-2 hover:opacity-90 shadow-sm ${mode === 'register' ? 'mt-3' : ''}`}>
-          {mode === 'login' ? 'Log in' : 'Sign up & Get Verification Link'}
-        </button>
-      </form>
+      {authTab === 'otp' ? (
+        !otpSent ? (
+          <form onSubmit={handleSendPhoneOtp}>
+            <input
+              type="tel"
+              value={otpPhone}
+              onChange={(e) => setOtpPhone(e.target.value)}
+              placeholder="10-digit Mobile Number *"
+              maxLength={13}
+              className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest"
+              required
+            />
+            <input
+              type="text"
+              value={otpName}
+              onChange={(e) => setOtpName(e.target.value)}
+              placeholder="Your Name (optional for new user)"
+              className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-4 outline-none focus:border-forest"
+            />
+            <button
+              disabled={otpBusy}
+              className="w-full bg-forest text-cream font-bold rounded-xl py-3.5 text-sm hover:opacity-90 shadow-sm disabled:opacity-60"
+            >
+              {otpBusy ? 'Sending OTP...' : 'Send OTP 📱'}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleVerifyPhoneOtp}>
+            <p className="text-xs text-ink/70 mb-2">
+              OTP sent to <strong>{otpPhone}</strong>{' '}
+              <button
+                type="button"
+                onClick={() => { setOtpSent(false); setOtpCode(''); setDevOtpHint(''); }}
+                className="text-forest font-bold underline ml-1"
+              >
+                Change
+              </button>
+            </p>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value)}
+              placeholder="Enter 6-digit OTP"
+              maxLength={6}
+              className="w-full border border-ink/20 rounded-lg p-3 text-center tracking-widest font-mono text-base mb-4 outline-none focus:border-forest"
+              required
+            />
+            <button
+              disabled={otpBusy}
+              className="w-full bg-forest text-cream font-bold rounded-xl py-3.5 text-sm mb-2 hover:opacity-90 shadow-sm disabled:opacity-60"
+            >
+              {otpBusy ? 'Verifying...' : 'Verify & Log in ✓'}
+            </button>
+            <button
+              type="button"
+              onClick={handleSendPhoneOtp}
+              disabled={otpBusy}
+              className="w-full text-xs text-forest font-bold hover:underline py-2"
+            >
+              Resend OTP
+            </button>
+          </form>
+        )
+      ) : (
+        <>
+          <form onSubmit={handleEmailSubmit}>
+            {mode === 'register' && (
+              <>
+                <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full Name *" className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile Number (10 digits) *" maxLength={10} className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
+                <textarea value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Complete Delivery Address (Flat/House No, Area, City) *" rows={2} className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
+              </>
+            )}
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email Address" className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest" required />
+            <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password" className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-2 outline-none focus:border-forest" required />
+            
+            {mode === 'login' && (
+              <div className="flex justify-end mb-4">
+                <button type="button" onClick={handleForgotPassword} className="text-xs text-forest hover:underline font-semibold">Forgot Password?</button>
+              </div>
+            )}
+            
+            <button className={`w-full bg-forest text-cream font-bold rounded-xl py-3.5 text-sm mb-2 hover:opacity-90 shadow-sm ${mode === 'register' ? 'mt-3' : ''}`}>
+              {mode === 'login' ? 'Log in' : 'Sign up & Get Verification Link'}
+            </button>
+          </form>
 
-      <div className="mt-6 text-center">
-        <button type="button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')} className="text-sm text-forest font-bold hover:underline">
-          {mode === 'login' ? 'New to FreshTokry? Create an account' : 'Already have an account? Log in'}
-        </button>
-      </div>
+          <div className="mt-6 text-center">
+            <button type="button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')} className="text-sm text-forest font-bold hover:underline">
+              {mode === 'login' ? 'New to FreshTokry? Create an account' : 'Already have an account? Log in'}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   )
 }

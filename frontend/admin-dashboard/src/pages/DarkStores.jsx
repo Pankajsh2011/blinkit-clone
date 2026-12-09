@@ -1,9 +1,14 @@
 import React, { useEffect, useState } from 'react'
-import { getVendorStores, createVendorStore, updateVendorStore, deleteVendorStore } from '../lib/api.js'
+import { getVendorStores, createVendorStore, updateVendorStore, deleteVendorStore, getCategories, getProducts, getStock, onOrdersSnapshot } from '../lib/api.js'
 import { Link } from 'react-router-dom'
 
 export default function DarkStores() {
   const [stores, setStores] = useState([])
+  const [categoriesList, setCategoriesList] = useState([])
+  const [products, setProducts] = useState([])
+  const [stockList, setStockList] = useState([])
+  const [orders, setOrders] = useState([])
+  const [detailStore, setDetailStore] = useState(null)
   const [form, setForm] = useState({
     name: '',
     vendorName: '',
@@ -15,7 +20,8 @@ export default function DarkStores() {
     address: '',
     lat: '',
     lng: '',
-    service_radius_km: '5'
+    service_radius_km: '5',
+    categories: []
   })
   const [editingId, setEditingId] = useState(null)
   const [created, setCreated] = useState(null)
@@ -25,8 +31,16 @@ export default function DarkStores() {
   async function load() {
     try {
       setLoading(true)
-      const data = await getVendorStores()
+      const [data, cats, prods, stocks] = await Promise.all([
+        getVendorStores(),
+        getCategories(),
+        getProducts(),
+        getStock(null)
+      ])
       setStores(data)
+      setCategoriesList(cats)
+      setProducts(prods)
+      setStockList(stocks)
     } catch (e) {
       setError(e.message)
     } finally {
@@ -34,7 +48,11 @@ export default function DarkStores() {
     }
   }
 
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load()
+    const unsub = onOrdersSnapshot(setOrders)
+    return () => unsub()
+  }, [])
 
   function detectGPS() {
     if (!navigator.geolocation) {
@@ -66,7 +84,8 @@ export default function DarkStores() {
       address: s.address || '',
       lat: String(s.lat || ''),
       lng: String(s.lng || ''),
-      service_radius_km: String(s.serviceRadiusKm || s.service_radius_km || 5)
+      service_radius_km: String(s.serviceRadiusKm || s.service_radius_km || 5),
+      categories: Array.isArray(s.categories) ? s.categories : []
     })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -84,8 +103,58 @@ export default function DarkStores() {
       address: '',
       lat: '',
       lng: '',
-      service_radius_km: '5'
+      service_radius_km: '5',
+      categories: []
     })
+  }
+
+  function toggleCategory(catId) {
+    setForm(prev => {
+      const exists = prev.categories.includes(catId)
+      return {
+        ...prev,
+        categories: exists ? prev.categories.filter(id => id !== catId) : [...prev.categories, catId]
+      }
+    })
+  }
+
+  function getStoreMetrics(storeId) {
+    const prodMap = {}
+    products.forEach(p => { prodMap[p.id] = p })
+    const storeProds = products.filter(p => p.storeId === storeId)
+    const storeStocks = stockList.filter(st => (st.darkStoreId || st.dark_store_id) === storeId)
+    let totalUnits = 0
+    let inventoryValue = 0
+    const rows = []
+    const seenProdIds = new Set()
+
+    storeStocks.forEach(st => {
+      const pid = st.productId || st.product_id
+      const prod = prodMap[pid]
+      if (!prod) return
+      seenProdIds.add(pid)
+      const qty = Number(st.quantity || 0)
+      const price = Number(prod.sellingPrice ?? prod.selling_price ?? prod.mrp ?? 0)
+      totalUnits += qty
+      inventoryValue += qty * price
+      rows.push({ id: pid, name: prod.name, unit: prod.unit || '1 pc', price, qty, value: qty * price })
+    })
+
+    storeProds.forEach(prod => {
+      if (seenProdIds.has(prod.id)) return
+      const qty = Number(prod.stock ?? 0)
+      const price = Number(prod.sellingPrice ?? prod.selling_price ?? prod.mrp ?? 0)
+      totalUnits += qty
+      inventoryValue += qty * price
+      rows.push({ id: prod.id, name: prod.name, unit: prod.unit || '1 pc', price, qty, value: qty * price })
+    })
+
+    const storeOrders = orders.filter(o =>
+      (o.acceptedVendorId === storeId || o.darkStoreId === storeId || o.storeId === storeId) && o.status !== 'CANCELLED'
+    )
+    const totalSales = storeOrders.reduce((sum, o) => sum + Number(o.grandTotal || o.total || 0), 0)
+
+    return { productCount: Math.max(storeProds.length, rows.length), totalUnits, inventoryValue, orderCount: storeOrders.length, totalSales, rows }
   }
 
   async function submit(e) {
@@ -375,6 +444,37 @@ export default function DarkStores() {
               className="w-full border border-ink/20 rounded-xl p-2.5 text-xs"
             />
           </div>
+
+          <div className="md:col-span-2 p-3 bg-emerald-50/50 rounded-xl border border-emerald-200">
+            <label className="font-bold text-forest block mb-1.5">
+              📂 Assigned Categories (ऑर्डर इन कैटेगरी के हिसाब से वेंडर को दिखेंगे)
+            </label>
+            <p className="text-[11px] text-ink/60 mb-2">
+              Select categories this vendor fulfills. When a customer places an order in these categories, this vendor will see and can accept the order.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {categoriesList.map((cat) => {
+                const selected = form.categories.includes(cat.id)
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => toggleCategory(cat.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                      selected
+                        ? 'bg-forest text-white border-forest shadow-sm'
+                        : 'bg-white text-ink/70 border-ink/20 hover:border-forest'
+                    }`}
+                  >
+                    {selected ? '✓ ' : '+ '}{cat.name}
+                  </button>
+                )
+              })}
+              {categoriesList.length === 0 && (
+                <span className="text-xs text-ink/40">No categories found. Add categories first.</span>
+              )}
+            </div>
+          </div>
         </div>
 
         <button
@@ -398,22 +498,33 @@ export default function DarkStores() {
           <table className="w-full text-xs text-left">
             <thead className="bg-ink/5 text-ink/70 uppercase text-[10px] font-bold">
               <tr>
-                <th className="p-3">Store Name & ID</th>
+                <th className="p-3">Store Name & Categories</th>
                 <th className="p-3">Vendor Login (Email / Pass)</th>
-                <th className="p-3 text-center">Margin %</th>
-                <th className="p-3">Vendor Payout UPI</th>
-                <th className="p-3 text-right">Pending Wallet Balance</th>
-                <th className="p-3 text-right">Total Settled</th>
+                <th className="p-3 text-right">Inventory Value</th>
+                <th className="p-3 text-right">Total Sales</th>
+                <th className="p-3 text-right">Pending Payout</th>
                 <th className="p-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-ink/5">
-              {stores.map((s) => (
+              {stores.map((s) => {
+                const m = getStoreMetrics(s.id)
+                const catNames = (s.categories || [])
+                  .map(cid => categoriesList.find(c => c.id === cid)?.name)
+                  .filter(Boolean)
+                return (
                 <tr key={s.id} className="hover:bg-slate-50 transition-colors">
                   <td className="p-3">
                     <p className="font-bold text-ink">{s.name}</p>
-                    <p className="text-[10px] text-ink/50 font-mono">ID: {s.id.slice(0, 10)}</p>
+                    <p className="text-[10px] text-ink/50 font-mono">ID: {s.id.slice(0, 10)} • {s.adminMarginPercent ?? 10}% Admin</p>
                     <p className="text-[10px] text-ink/60 truncate max-w-xs mt-0.5">📍 {s.address}</p>
+                    {catNames.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {catNames.map((cn, idx) => (
+                          <span key={idx} className="text-[9px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">{cn}</span>
+                        ))}
+                      </div>
+                    )}
                   </td>
 
                   <td className="p-3 font-mono">
@@ -424,31 +535,28 @@ export default function DarkStores() {
                     {s.vendorPhone && <p className="text-[10px] text-ink/50 font-sans">📞 {s.vendorPhone}</p>}
                   </td>
 
-                  <td className="p-3 text-center">
-                    <span className="bg-forest/10 text-forest px-2 py-0.5 rounded-full font-bold">
-                      {s.adminMarginPercent ?? 10}% Admin
-                    </span>
+                  <td className="p-3 text-right">
+                    <p className="font-black text-blue-700 text-sm">₹{m.inventoryValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</p>
+                    <p className="text-[10px] text-ink/50">{m.productCount} items • {m.totalUnits} units</p>
                   </td>
 
-                  <td className="p-3 font-mono text-ink/80">
-                    {s.vendorUpiId ? (
-                      <span className="bg-slate-100 px-2 py-0.5 rounded border border-ink/10 select-all font-bold">
-                        {s.vendorUpiId}
-                      </span>
-                    ) : (
-                      <span className="text-ink/40">Not set</span>
-                    )}
+                  <td className="p-3 text-right">
+                    <p className="font-black text-forest text-sm">₹{m.totalSales.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</p>
+                    <p className="text-[10px] text-ink/50">{m.orderCount} orders</p>
                   </td>
 
                   <td className="p-3 text-right font-black text-amber-700 text-sm">
                     ₹{(Number(s.walletBalance) || 0).toFixed(2)}
-                  </td>
-
-                  <td className="p-3 text-right font-extrabold text-forest">
-                    ₹{(Number(s.totalSettled) || 0).toFixed(2)}
+                    <p className="text-[10px] text-ink/40 font-normal">Settled: ₹{(Number(s.totalSettled) || 0).toFixed(0)}</p>
                   </td>
 
                   <td className="p-3 text-right space-x-1 whitespace-nowrap">
+                    <button
+                      onClick={() => setDetailStore({ store: s, metrics: m, catNames })}
+                      className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg text-[11px] border border-blue-200"
+                    >
+                      📊 Details
+                    </button>
                     <button
                       onClick={() => startEdit(s)}
                       className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-ink font-semibold rounded-lg text-[11px]"
@@ -463,11 +571,11 @@ export default function DarkStores() {
                     </button>
                   </td>
                 </tr>
-              ))}
+              )})}
 
               {stores.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-ink/40">
+                  <td colSpan={6} className="p-8 text-center text-ink/40">
                     No vendor stores created yet. Fill the form above to add your first vendor store!
                   </td>
                 </tr>
@@ -476,6 +584,82 @@ export default function DarkStores() {
           </table>
         </div>
       </div>
+
+      {/* MODAL: Vendor Details, Inventory Value & Sales Breakdown */}
+      {detailStore && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setDetailStore(null)}>
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-hidden shadow-2xl flex flex-col" onClick={e => e.stopPropagation()}>
+            <div className="p-4 bg-forest text-white flex justify-between items-center">
+              <div>
+                <h3 className="font-bold text-base">🏪 {detailStore.store.name}</h3>
+                <p className="text-xs text-white/80">
+                  Owner: {detailStore.store.vendorName || 'N/A'} • 📞 {detailStore.store.vendorPhone || 'N/A'} • ✉️ {detailStore.store.vendorEmail || 'N/A'}
+                </p>
+              </div>
+              <button onClick={() => setDetailStore(null)} className="text-white/80 hover:text-white font-bold text-lg px-2">✕</button>
+            </div>
+
+            <div className="p-4 space-y-4 overflow-y-auto">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="bg-slate-50 p-3 rounded-xl border border-ink/10">
+                  <p className="text-[10px] font-bold uppercase text-ink/50">Total Products</p>
+                  <p className="text-lg font-black text-ink">{detailStore.metrics.productCount}</p>
+                </div>
+                <div className="bg-blue-50 p-3 rounded-xl border border-blue-200">
+                  <p className="text-[10px] font-bold uppercase text-blue-800">Inventory Value</p>
+                  <p className="text-lg font-black text-blue-700">₹{detailStore.metrics.inventoryValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</p>
+                  <p className="text-[10px] text-blue-600">{detailStore.metrics.totalUnits} units</p>
+                </div>
+                <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-200">
+                  <p className="text-[10px] font-bold uppercase text-emerald-800">Total Sales</p>
+                  <p className="text-lg font-black text-emerald-700">₹{detailStore.metrics.totalSales.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</p>
+                  <p className="text-[10px] text-emerald-600">{detailStore.metrics.orderCount} orders</p>
+                </div>
+                <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
+                  <p className="text-[10px] font-bold uppercase text-amber-800">Pending Payout</p>
+                  <p className="text-lg font-black text-amber-700">₹{(Number(detailStore.store.walletBalance) || 0).toFixed(0)}</p>
+                  <p className="text-[10px] text-amber-600">UPI: {detailStore.store.vendorUpiId || 'Not set'}</p>
+                </div>
+              </div>
+
+              {detailStore.catNames.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 items-center text-xs">
+                  <span className="font-bold text-ink/70">Categories:</span>
+                  {detailStore.catNames.map((cn, idx) => (
+                    <span key={idx} className="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full text-[11px] font-bold">{cn}</span>
+                  ))}
+                </div>
+              )}
+
+              <div className="border border-ink/10 rounded-xl overflow-hidden">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-ink/5 font-bold text-ink/70 uppercase text-[10px]">
+                    <tr>
+                      <th className="p-2.5">Product</th>
+                      <th className="p-2.5 text-right">Price</th>
+                      <th className="p-2.5 text-right">Stock Qty</th>
+                      <th className="p-2.5 text-right">Inventory Value</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-ink/5">
+                    {detailStore.metrics.rows.map((r) => (
+                      <tr key={r.id}>
+                        <td className="p-2.5 font-semibold text-ink">{r.name} <span className="text-ink/40 font-normal">({r.unit})</span></td>
+                        <td className="p-2.5 text-right">₹{r.price.toFixed(0)}</td>
+                        <td className="p-2.5 text-right font-bold">{r.qty}</td>
+                        <td className="p-2.5 text-right font-bold text-blue-700">₹{r.value.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</td>
+                      </tr>
+                    ))}
+                    {detailStore.metrics.rows.length === 0 && (
+                      <tr><td colSpan={4} className="p-6 text-center text-ink/40">No inventory items added by this vendor yet.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

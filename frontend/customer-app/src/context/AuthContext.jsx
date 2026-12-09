@@ -94,12 +94,51 @@ export function AuthProvider({ children }) {
     }
   }
 
+  async function loginWithPhoneOtp(phone, name = '') {
+    const digits = String(phone || '').replace(/[^0-9]/g, '').slice(-10)
+    if (digits.length < 10) {
+      throw new Error('Invalid 10-digit phone number.')
+    }
+    const otpEmail = `phone_${digits}@otp.freshtokry.com`
+    const otpPass = `FT_OTP_#${digits}_2026!`
+    let credUser = null
+
+    try {
+      const cred = await signInWithEmailAndPassword(auth, otpEmail, otpPass)
+      credUser = cred.user
+    } catch (err) {
+      if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') {
+        const cred = await createUserWithEmailAndPassword(auth, otpEmail, otpPass)
+        credUser = cred.user
+        try {
+          await updateProfile(credUser, { displayName: `${name || 'FreshTokry Customer'}|customer` })
+        } catch (_) {}
+      } else {
+        throw err
+      }
+    }
+
+    if (credUser) {
+      const userRef = doc(db, 'users', credUser.uid)
+      const existing = await getDoc(userRef)
+      const existingData = existing.exists() ? existing.data() : {}
+      await setDoc(userRef, {
+        phone: digits,
+        name: existingData.name || name || 'FreshTokry Customer',
+        email: existingData.email || otpEmail,
+        authMethod: 'sms-otp',
+        lastLogin: serverTimestamp()
+      }, { merge: true })
+      return credUser
+    }
+  }
+
   async function logout() {
     await signOut(auth)
   }
 
   return (
-    <AuthContext.Provider value={{ user, userProfile, loading, loginWithEmail, registerWithEmail, logout }}>
+    <AuthContext.Provider value={{ user, userProfile, loading, loginWithEmail, registerWithEmail, loginWithPhoneOtp, logout }}>
       {children}
     </AuthContext.Provider>
   )

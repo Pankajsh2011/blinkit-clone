@@ -240,6 +240,23 @@ export default function Home() {
         </div>
       </section>
 
+      {/* 📧 Official Customer Support Footer */}
+      <footer className="mt-6 bg-white rounded-2xl border border-ink/10 p-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-ink/70 shadow-sm">
+        <div className="flex items-center gap-2">
+          <span className="text-base">🌿</span>
+          <span><strong className="text-forest">FreshTokry</strong> — Fresh Vegis &amp; Groceries</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <span>Need help? Email us:</span>
+          <a
+            href="mailto:support@freshtokry.com"
+            className="font-bold text-forest bg-forest/10 px-3 py-1 rounded-full hover:bg-forest/20 transition-colors"
+          >
+            ✉️ support@freshtokry.com
+          </a>
+        </div>
+      </footer>
+
       {/* 🍎 iOS / iPhone Install Modal */}
       {iosModalApp && (
         <div

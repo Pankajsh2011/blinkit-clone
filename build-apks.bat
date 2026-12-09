@@ -1,5 +1,5 @@
 @echo off
-set "JAVA_HOME=C:\Program Files\ojdkbuild\java-17-openjdk-17.0.3.0.6-1"
+set "JAVA_HOME=M:\new\android studio\jbr"
 set "PATH=%JAVA_HOME%\bin;%PATH%"
 
 echo ===========================================
@@ -16,8 +16,10 @@ if %errorlevel% neq 0 (
 )
 
 if not exist "F:\blinkit-clone\APKs" mkdir "F:\blinkit-clone\APKs"
+if not exist "F:\blinkit-clone\frontend\customer-app\public\downloads" mkdir "F:\blinkit-clone\frontend\customer-app\public\downloads"
 copy /y "app\build\outputs\apk\debug\app-debug.apk" "F:\blinkit-clone\APKs\FreshTokry-Customer.apk"
-echo Customer APK copied to F:\blinkit-clone\APKs\FreshTokry-Customer.apk
+copy /y "app\build\outputs\apk\debug\app-debug.apk" "F:\blinkit-clone\frontend\customer-app\public\downloads\FreshTokry-Customer.apk"
+echo Customer APK copied to APKs and public\downloads
 
 echo ===========================================
 echo 2. Building FreshTokry Partner Delivery APK
@@ -32,7 +34,8 @@ if %errorlevel% neq 0 (
 )
 
 copy /y "app\build\outputs\apk\debug\app-debug.apk" "F:\blinkit-clone\APKs\FreshTokry-Partner.apk"
-echo Delivery APK copied to F:\blinkit-clone\APKs\FreshTokry-Partner.apk
+copy /y "app\build\outputs\apk\debug\app-debug.apk" "F:\blinkit-clone\frontend\customer-app\public\downloads\FreshTokry-Partner.apk"
+echo Partner APK copied to APKs and public\downloads
 
 echo ===========================================
 echo 3. Building FreshTokry Admin Dashboard APK

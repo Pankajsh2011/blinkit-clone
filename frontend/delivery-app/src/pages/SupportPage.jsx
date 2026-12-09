@@ -375,6 +375,12 @@ export default function SupportPage({ user, onNavigate }) {
               <p className="text-[11px] text-ink/60 max-w-xs mx-auto">
                 Create a support ticket and our team will get in touch with you within 30 minutes.
               </p>
+              <p className="text-[11px] text-ink/70">
+                Or email Partner Desk:{' '}
+                <a href="mailto:partner@freshtokry.com" className="font-bold text-forest underline">
+                  partner@freshtokry.com
+                </a>
+              </p>
               <button
                 onClick={() => setActiveTab('raise')}
                 className="bg-forest text-cream text-xs font-bold px-4 py-2 rounded-xl shadow-sm hover:opacity-90 mt-1"

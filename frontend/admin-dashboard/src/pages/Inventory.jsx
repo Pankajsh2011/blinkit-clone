@@ -1,38 +1,42 @@
 import React, { useEffect, useState } from 'react'
 import { getStock, upsertStock, adjustStockQuantity, deleteStock, getProducts, getDarkStores } from '../lib/api.js'
 
-export default function Inventory() {
+export default function Inventory({ user }) {
+  const isVendor = user?.role === 'vendor'
+  const vendorStoreId = user?.storeId || ''
   const [darkStores, setDarkStores] = useState([])
-  const [selectedStoreId, setSelectedStoreId] = useState('')
+  const [selectedStoreId, setSelectedStoreId] = useState(isVendor ? vendorStoreId : '')
   const [stockList, setStockList] = useState([])
   const [products, setProducts] = useState([])
   const [productsMap, setProductsMap] = useState({})
   const [search, setSearch] = useState('')
   
-  const [form, setForm] = useState({ dark_store_id: '', product_id: '', quantity: '50', reorder_threshold: '10' })
+  const [form, setForm] = useState({ dark_store_id: isVendor ? vendorStoreId : '', product_id: '', quantity: '50', reorder_threshold: '10' })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
   async function loadData() {
     try {
       const stores = await getDarkStores()
-      const prods = await getProducts()
-      setDarkStores(stores)
-      setProducts(prods)
+      const allProds = await getProducts()
+      const scopedStores = isVendor ? stores.filter(s => s.id === vendorStoreId) : stores
+      const scopedProds = isVendor ? allProds.filter(p => p.storeId === vendorStoreId) : allProds
+      setDarkStores(scopedStores)
+      setProducts(scopedProds)
       
       const map = {}
-      prods.forEach(p => { map[p.id] = p.name })
+      scopedProds.forEach(p => { map[p.id] = p.name })
       setProductsMap(map)
 
-      const defaultStore = selectedStoreId || (stores.length > 0 ? stores[0].id : '')
+      const defaultStore = isVendor ? vendorStoreId : (selectedStoreId || (scopedStores.length > 0 ? scopedStores[0].id : ''))
       if (defaultStore) {
         setSelectedStoreId(defaultStore)
         setForm(prev => ({ ...prev, dark_store_id: defaultStore }))
         const stockData = await getStock(defaultStore)
-        setStockList(stockData)
+        setStockList(isVendor ? stockData.filter(s => (s.darkStoreId || s.dark_store_id) === vendorStoreId && map[s.productId || s.product_id]) : stockData)
       } else {
         const stockData = await getStock(null)
-        setStockList(stockData)
+        setStockList(isVendor ? [] : stockData)
       }
     } catch (e) {
       setError(e.message)
@@ -41,14 +45,15 @@ export default function Inventory() {
     }
   }
 
-  useEffect(() => { loadData() }, [])
+  useEffect(() => { loadData() }, [isVendor, vendorStoreId])
 
   async function handleStoreChange(storeId) {
-    setSelectedStoreId(storeId)
-    setForm(prev => ({ ...prev, dark_store_id: storeId }))
+    const targetId = isVendor ? vendorStoreId : storeId
+    setSelectedStoreId(targetId)
+    setForm(prev => ({ ...prev, dark_store_id: targetId }))
     try {
-      const stockData = await getStock(storeId || null)
-      setStockList(stockData)
+      const stockData = await getStock(targetId || null)
+      setStockList(isVendor ? stockData.filter(s => (s.darkStoreId || s.dark_store_id) === vendorStoreId && productsMap[s.productId || s.product_id]) : stockData)
     } catch (e) { setError(e.message) }
   }
 
@@ -118,20 +123,26 @@ export default function Inventory() {
       <form onSubmit={submit} className="bg-white rounded-xl border border-ink/10 p-4 space-y-3 shadow-sm">
         <p className="text-xs font-bold text-ink">Set / Update Product Stock Level</p>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <select
-            required
-            value={form.dark_store_id}
-            onChange={(e) => {
-              setForm({ ...form, dark_store_id: e.target.value })
-              handleStoreChange(e.target.value)
-            }}
-            className="border border-ink/20 rounded-lg p-2 text-sm bg-white"
-          >
-            <option value="">Select Dark Store</option>
-            {darkStores.map((ds) => (
-              <option key={ds.id} value={ds.id}>{ds.name || 'Store ' + ds.id.slice(0, 6)}</option>
-            ))}
-          </select>
+          {!isVendor ? (
+            <select
+              required
+              value={form.dark_store_id}
+              onChange={(e) => {
+                setForm({ ...form, dark_store_id: e.target.value })
+                handleStoreChange(e.target.value)
+              }}
+              className="border border-ink/20 rounded-lg p-2 text-sm bg-white"
+            >
+              <option value="">Select Dark Store</option>
+              {darkStores.map((ds) => (
+                <option key={ds.id} value={ds.id}>{ds.name || 'Store ' + ds.id.slice(0, 6)}</option>
+              ))}
+            </select>
+          ) : (
+            <div className="border border-ink/10 rounded-lg p-2 text-sm bg-ink/5 text-ink/70 font-semibold flex items-center">
+              🏪 {user?.storeName || 'My Vendor Store'}
+            </div>
+          )}
 
           <select
             required
@@ -176,19 +187,25 @@ export default function Inventory() {
           className="border border-ink/20 rounded-lg px-3 py-1.5 text-xs w-64"
         />
 
-        <div className="flex gap-2 items-center">
-          <span className="text-xs font-semibold text-ink/60">Viewing Store:</span>
-          <select
-            value={selectedStoreId}
-            onChange={(e) => handleStoreChange(e.target.value)}
-            className="border border-ink/20 rounded-lg px-2.5 py-1 text-xs bg-white font-semibold text-forest"
-          >
-            <option value="">All Dark Stores</option>
-            {darkStores.map((ds) => (
-              <option key={ds.id} value={ds.id}>{ds.name || 'Store ' + ds.id.slice(0, 6)}</option>
-            ))}
-          </select>
-        </div>
+        {!isVendor ? (
+          <div className="flex gap-2 items-center">
+            <span className="text-xs font-semibold text-ink/60">Viewing Store:</span>
+            <select
+              value={selectedStoreId}
+              onChange={(e) => handleStoreChange(e.target.value)}
+              className="border border-ink/20 rounded-lg px-2.5 py-1 text-xs bg-white font-semibold text-forest"
+            >
+              <option value="">All Dark Stores</option>
+              {darkStores.map((ds) => (
+                <option key={ds.id} value={ds.id}>{ds.name || 'Store ' + ds.id.slice(0, 6)}</option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <span className="text-xs font-bold text-forest bg-forest/10 px-2.5 py-1 rounded-full">
+            🔒 Isolated Store Inventory
+          </span>
+        )}
       </div>
 
       {/* Stock Table */}

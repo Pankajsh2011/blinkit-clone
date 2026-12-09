@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { onOrdersSnapshot, updateOrderStatus, getDeliveryPartners, onPartnersSnapshot, onWalletsSnapshot, getStoreSettings, pushWalletVoucher, deleteOrder } from '../lib/api.js'
+import { onOrdersSnapshot, updateOrderStatus, getDeliveryPartners, onPartnersSnapshot, onWalletsSnapshot, getStoreSettings, pushWalletVoucher, deleteOrder, getVendorStores, getProducts } from '../lib/api.js'
 
 const NEXT_STATUS = {
   PLACED: 'CONFIRMED',
@@ -78,6 +78,8 @@ export default function Orders({ user }) {
 
   const [orders, setOrders] = useState([])
   const [partners, setPartners] = useState([])
+  const [vendorStores, setVendorStores] = useState([])
+  const [productsMap, setProductsMap] = useState({})
   const [walletsMap, setWalletsMap] = useState({})
   const [maxCashHoldLimit, setMaxCashHoldLimit] = useState(500)
   const [selectedPartnerMap, setSelectedPartnerMap] = useState({})
@@ -102,6 +104,12 @@ export default function Orders({ user }) {
   useEffect(() => {
     getDeliveryPartners().then(setPartners).catch(() => {})
     getStoreSettings().then((s) => setMaxCashHoldLimit(Number(s?.maxCashHoldLimit ?? 500))).catch(() => {})
+    getVendorStores().then(setVendorStores).catch(() => {})
+    getProducts().then((prods) => {
+      const m = {}
+      prods.forEach((p) => { m[p.id] = p })
+      setProductsMap(m)
+    }).catch(() => {})
 
     const unsubPartners = onPartnersSnapshot(setPartners)
     const unsubWallets = onWalletsSnapshot((wallets) => {
@@ -300,9 +308,45 @@ export default function Orders({ user }) {
     }
   }
 
-  // Scoped orders based on vendor role
+  const currentVendorStore = vendorStores.find((s) => s.id === vendorStoreId)
+  const vendorCategories = Array.isArray(currentVendorStore?.categories) ? currentVendorStore.categories : []
+
+  function orderMatchesVendor(o) {
+    if (o.acceptedVendorId) {
+      return o.acceptedVendorId === vendorStoreId
+    }
+    if (o.darkStoreId === vendorStoreId || o.storeId === vendorStoreId) {
+      return true
+    }
+    if (o.darkStoreId || o.storeId) {
+      return false
+    }
+    if (vendorCategories.length === 0) {
+      return false
+    }
+    const itemCatIds = (o.items || [])
+      .map((it) => it.categoryId || it.category_id || productsMap[it.productId || it.id]?.categoryId || productsMap[it.productId || it.id]?.category_id)
+      .filter(Boolean)
+    return itemCatIds.length === 0 || itemCatIds.some((cid) => vendorCategories.includes(cid))
+  }
+
+  async function acceptVendorOrder(order) {
+    setError(null)
+    try {
+      await updateOrderStatus(order.id, {
+        status: 'CONFIRMED',
+        acceptedVendorId: vendorStoreId,
+        acceptedVendorName: currentVendorStore?.name || user?.storeName || user?.name || 'Vendor',
+        darkStoreId: vendorStoreId,
+      })
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  // Scoped orders based on vendor role (category-routed until accepted, then locked to accepting vendor)
   const scopedOrders = isVendor
-    ? orders.filter((o) => (o.darkStoreId === vendorStoreId || o.storeId === vendorStoreId || !o.darkStoreId))
+    ? orders.filter(orderMatchesVendor)
     : orders
 
   // Filtered orders list
@@ -567,6 +611,11 @@ export default function Orders({ user }) {
                         {o.status.replaceAll('_', ' ')}
                       </span>
                       <p className="text-xs font-bold mt-1 text-forest">₹{(o.grandTotal || 0).toFixed(0)}</p>
+                      {o.acceptedVendorName && (
+                        <p className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded mt-1 inline-block">
+                          🏪 {o.acceptedVendorName}
+                        </p>
+                      )}
                       {o.createdAt?.toDate && (
                         <p className="text-[10px] text-ink/40 mt-0.5">
                           {o.createdAt.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -629,6 +678,10 @@ export default function Orders({ user }) {
                             </div>
                           )}
                         </div>
+                      ) : isVendor ? (
+                        <div className="bg-slate-50 p-2 rounded-lg border border-ink/10">
+                          <p className="text-[11px] text-ink/60 font-medium">⏳ Main Admin will assign Delivery Partner</p>
+                        </div>
                       ) : (
                         <div className="space-y-1">
                           <p className="text-ink/40 text-[11px]">No partner assigned</p>
@@ -664,7 +717,14 @@ export default function Orders({ user }) {
 
                     {/* Actions */}
                     <td className="p-3 align-top text-right space-y-1.5 min-w-[140px]">
-                      {NEXT_STATUS[o.status] && (
+                      {isVendor && o.status === 'PLACED' && !o.acceptedVendorId ? (
+                        <button
+                          onClick={() => acceptVendorOrder(o)}
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg block w-full text-center shadow-sm"
+                        >
+                          ✅ Accept Order
+                        </button>
+                      ) : NEXT_STATUS[o.status] && !(isVendor && NEXT_STATUS[o.status] === 'ASSIGNED') && (
                         <button
                           onClick={() => advance(o)}
                           className="bg-mango text-forest font-semibold text-xs px-3 py-1.5 rounded-lg hover:opacity-90 block w-full text-center"

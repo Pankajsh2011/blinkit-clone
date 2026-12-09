@@ -134,6 +134,7 @@ export async function createVendorStore(data) {
     lat: parseFloat(data.lat || 19.076),
     lng: parseFloat(data.lng || 72.877),
     serviceRadiusKm: parseFloat(data.service_radius_km || data.serviceRadiusKm || 5),
+    categories: Array.isArray(data.categories) ? data.categories : [],
     walletBalance: Number(data.walletBalance || 0),
     totalSettled: Number(data.totalSettled || 0),
     isActive: true,
@@ -521,6 +522,8 @@ export async function getStoreSettings() {
       defaultGstPercent: data.defaultGstPercent !== undefined ? Number(data.defaultGstPercent) : 5,
       maxCashHoldLimit: data.maxCashHoldLimit !== undefined ? Number(data.maxCashHoldLimit) : 500,
       partnerApprovalMode: data.partnerApprovalMode || 'AUTO',
+      smsGatewayUrl: data.smsGatewayUrl || 'http://localhost:4000',
+      smsGatewayKey: data.smsGatewayKey !== undefined ? data.smsGatewayKey : 'changeme-local-key',
       ...data,
     }
   }
@@ -584,6 +587,8 @@ export async function updateStoreSettings(data) {
     allowCustomerTips: data.allowCustomerTips !== false,
     tipOptions: data.tipOptions || '10, 20, 30, 50',
     adminRecoveryPin: data.adminRecoveryPin ? String(data.adminRecoveryPin).trim() : '7860',
+    smsGatewayUrl: data.smsGatewayUrl ? String(data.smsGatewayUrl).trim().replace(/\/+$/, '') : 'http://localhost:4000',
+    smsGatewayKey: data.smsGatewayKey !== undefined ? String(data.smsGatewayKey).trim() : 'changeme-local-key',
     updatedAt: serverTimestamp()
   }, { merge: true })
   return { success: true }
@@ -926,6 +931,16 @@ export async function updateOrderStatus(orderId, data) {
   }
   if (data.deliveryPartnerId) {
     updateData.deliveryPartnerId = data.deliveryPartnerId
+  }
+  if (data.acceptedVendorId !== undefined) {
+    updateData.acceptedVendorId = data.acceptedVendorId
+  }
+  if (data.acceptedVendorName !== undefined) {
+    updateData.acceptedVendorName = data.acceptedVendorName
+  }
+  if (data.darkStoreId !== undefined) {
+    updateData.darkStoreId = data.darkStoreId
+    updateData.storeId = data.darkStoreId
   }
   await setDoc(doc(db, 'orders', orderId), updateData, { merge: true })
   

@@ -24,7 +24,10 @@ export default function Settings() {
     weeklyIncentiveBonus: 300,
     // Tips Controls
     allowCustomerTips: true,
-    tipOptions: '10, 20, 30, 50'
+    tipOptions: '10, 20, 30, 50',
+    // SMS Gateway Controls
+    smsGatewayUrl: 'http://localhost:4000',
+    smsGatewayKey: 'changeme-local-key'
   })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -502,6 +505,64 @@ export default function Settings() {
             <p className="text-[11px] text-ink/60 mt-1.5">
               💡 Agar aap Admin password bhool jate hain, to login screen par <strong>"Forgot Password"</strong> &rarr; <strong>"Master Recovery PIN"</strong> select karke is PIN se bina kisi email ke turant login kar sakte hain. (Default PIN: <code>7860</code>)
             </p>
+          </div>
+        </div>
+
+        {/* 6. FREE SMS GATEWAY (OTP) SETTINGS */}
+        <div className="bg-white rounded-2xl border border-ink/10 p-5 shadow-sm space-y-4">
+          <div className="flex items-center gap-2 pb-2 border-b">
+            <span className="text-xl">📱</span>
+            <div>
+              <h3 className="font-bold text-sm text-ink">Free SMS Gateway (Customer &amp; Partner OTP)</h3>
+              <p className="text-[11px] text-ink/50">Connect your free-sms-gateway server for Mobile OTP login</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-bold text-ink">SMS Gateway URL</label>
+              <input
+                type="url"
+                value={form.smsGatewayUrl || 'http://localhost:4000'}
+                onChange={(e) => setForm({ ...form, smsGatewayUrl: e.target.value })}
+                placeholder="https://your-sms-gateway.onrender.com"
+                className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mt-1 font-mono text-forest bg-slate-50"
+              />
+              <p className="text-[10px] text-ink/50 mt-1">Local test: <code>http://localhost:4000</code> | Live ke liye apna HTTPS URL dalein</p>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-ink">SMS Gateway API Key (x-api-key)</label>
+              <input
+                type="text"
+                value={form.smsGatewayKey !== undefined ? form.smsGatewayKey : 'changeme-local-key'}
+                onChange={(e) => setForm({ ...form, smsGatewayKey: e.target.value })}
+                placeholder="changeme-local-key"
+                className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mt-1 font-mono bg-slate-50"
+              />
+              <p className="text-[10px] text-ink/50 mt-1">Wahi <code>API_KEY</code> jo <code>free-sms-gateway/.env</code> mein hai</p>
+            </div>
+          </div>
+        </div>
+
+        {/* 7. Official FreshTokry Support & Admin Emails */}
+        <div className="bg-white rounded-2xl border border-ink/10 p-5 shadow-sm space-y-2">
+          <h3 className="text-sm font-bold text-ink flex items-center gap-1.5">
+            <span>📧</span> Official FreshTokry Email Channels
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs pt-1">
+            <div className="bg-slate-50 border border-ink/10 rounded-xl p-2.5">
+              <p className="text-[10px] uppercase font-bold text-ink/50">Admin / Master Desk</p>
+              <a href="mailto:admin@freshtokry.com" className="font-mono font-bold text-forest hover:underline">admin@freshtokry.com</a>
+            </div>
+            <div className="bg-slate-50 border border-ink/10 rounded-xl p-2.5">
+              <p className="text-[10px] uppercase font-bold text-ink/50">Customer Support (Customer App)</p>
+              <a href="mailto:support@freshtokry.com" className="font-mono font-bold text-forest hover:underline">support@freshtokry.com</a>
+            </div>
+            <div className="bg-slate-50 border border-ink/10 rounded-xl p-2.5">
+              <p className="text-[10px] uppercase font-bold text-ink/50">Partner Support (Partner App)</p>
+              <a href="mailto:partner@freshtokry.com" className="font-mono font-bold text-forest hover:underline">partner@freshtokry.com</a>
+            </div>
           </div>
         </div>
 
