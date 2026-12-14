@@ -1,0 +1,75 @@
+const nodemailer = require('nodemailer');
+
+let cachedTransporter = null;
+
+function getTransporter() {
+  if (cachedTransporter) return cachedTransporter;
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  if (!user || !pass) return null;
+
+  const host = process.env.SMTP_HOST || 'smtp.gmail.com';
+  const port = Number(process.env.SMTP_PORT || 465);
+  const secure = port === 465;
+
+  cachedTransporter = nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    auth: { user, pass },
+  });
+  return cachedTransporter;
+}
+
+async function sendOtpEmail({ to, code, appName = 'FreshTokry', phone = '' }) {
+  const cleanEmail = String(to || '').trim();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    return { sent: false, reason: 'No valid customer email provided' };
+  }
+
+  const subject = `${appName} Verification Code: ${code}`;
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
+      <h2 style="color:#016914;margin:0 0 8px;">${appName} OTP Verification</h2>
+      <p style="color:#334155;font-size:14px;">Aapka login verification code neeche diya gaya hai${phone ? ` (Mobile: <strong>${phone}</strong>)` : ''}:</p>
+      <div style="background:#f0fdf4;border:1px dashed #16a34a;border-radius:10px;padding:16px;text-align:center;margin:16px 0;">
+        <span style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#016914;">${code}</span>
+      </div>
+      <p style="color:#64748b;font-size:12px;">Yeh OTP 5 minutes ke liye valid hai. Kisi ke saath share na karein.</p>
+    </div>
+  `;
+
+  // Option 1: SMTP (Gmail App Password / Custom SMTP)
+  const transporter = getTransporter();
+  if (transporter) {
+    const from = process.env.SMTP_FROM || `"${appName}" <${process.env.SMTP_USER}>`;
+    await transporter.sendMail({ from, to: cleanEmail, subject, html });
+    return { sent: true, via: 'smtp' };
+  }
+
+  // Option 2: Resend API (optional)
+  if (process.env.RESEND_API_KEY) {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+      },
+      body: JSON.stringify({
+        from: process.env.SMTP_FROM || 'FreshTokry <onboarding@resend.dev>',
+        to: [cleanEmail],
+        subject,
+        html,
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Resend error: ${errText}`);
+    }
+    return { sent: true, via: 'resend' };
+  }
+
+  return { sent: false, reason: 'SMTP_USER/SMTP_PASS not configured on server' };
+}
+
+module.exports = { sendOtpEmail };
