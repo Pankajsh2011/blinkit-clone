@@ -86,7 +86,7 @@ export default function Home() {
           <img src="/logo.png" alt="FreshTokry" className="w-14 h-14 rounded-full bg-white object-contain p-0.5 shadow-md flex-shrink-0" />
           <div>
             <h1 className="text-xl sm:text-2xl font-bold leading-tight">FreshTokry</h1>
-            <p className="text-mango text-xs font-semibold">Fresh Vegis &amp; Groceries in 10 Minutes</p>
+            <p className="text-mango text-xs font-semibold">Fresh Vegis &amp; Groceries — Fast Delivery</p>
           </div>
         </div>
         <p className="text-cream/80 text-xs sm:text-sm mb-4">Fresh vegetables, fruits, dairy, snacks &amp; daily essentials from your nearest dark store.</p>
@@ -177,7 +177,7 @@ export default function Home() {
               <span className="inline-block text-[10px] font-extrabold uppercase tracking-wider bg-mango text-forest px-2.5 py-0.5 rounded-full mb-1.5">
                 Customer Mobile App
               </span>
-              <h3 className="text-lg sm:text-xl font-bold leading-snug">Order Groceries in 10 Mins!</h3>
+              <h3 className="text-lg sm:text-xl font-bold leading-snug">Order Groceries — Fast Delivery!</h3>
               <p className="text-xs text-cream/80 mt-1">
                 Fast checkout, live order tracking &amp; exclusive app-only deals right on your phone.
               </p>
@@ -546,7 +546,7 @@ export default function Home() {
                 </div>
                 <div className="p-2 bg-slate-50/60 rounded-xl">
                   <span className="text-lg block">⚡</span>
-                  <span className="text-[10px] font-bold text-ink/80 block mt-0.5">10 Min Delivery</span>
+                  <span className="text-[10px] font-bold text-ink/80 block mt-0.5">Fast Delivery</span>
                 </div>
                 <div className="p-2 bg-slate-50/60 rounded-xl">
                   <span className="text-lg block">🛡️</span>
