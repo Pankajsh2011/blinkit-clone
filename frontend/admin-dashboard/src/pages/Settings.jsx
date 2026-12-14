@@ -552,8 +552,8 @@ export default function Settings() {
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs pt-1">
             <div className="bg-slate-50 border border-ink/10 rounded-xl p-2.5">
-              <p className="text-[10px] uppercase font-bold text-ink/50">Admin / Master Desk</p>
-              <a href="mailto:admin@freshtokry.com" className="font-mono font-bold text-forest hover:underline">admin@freshtokry.com</a>
+              <p className="text-[10px] uppercase font-bold text-ink/50">Info / OTP Desk</p>
+              <a href="mailto:info@freshtokry.com" className="font-mono font-bold text-forest hover:underline">info@freshtokry.com</a>
             </div>
             <div className="bg-slate-50 border border-ink/10 rounded-xl p-2.5">
               <p className="text-[10px] uppercase font-bold text-ink/50">Customer Support (Customer App)</p>
@@ -561,7 +561,7 @@ export default function Settings() {
             </div>
             <div className="bg-slate-50 border border-ink/10 rounded-xl p-2.5">
               <p className="text-[10px] uppercase font-bold text-ink/50">Partner Support (Partner App)</p>
-              <a href="mailto:partner@freshtokry.com" className="font-mono font-bold text-forest hover:underline">partner@freshtokry.com</a>
+              <a href="mailto:partnersupport@freshtokry.com" className="font-mono font-bold text-forest hover:underline">partnersupport@freshtokry.com</a>
             </div>
           </div>
         </div>

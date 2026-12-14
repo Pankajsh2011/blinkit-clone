@@ -377,8 +377,8 @@ export default function SupportPage({ user, onNavigate }) {
               </p>
               <p className="text-[11px] text-ink/70">
                 Or email Partner Desk:{' '}
-                <a href="mailto:partner@freshtokry.com" className="font-bold text-forest underline">
-                  partner@freshtokry.com
+                <a href="mailto:partnersupport@freshtokry.com" className="font-bold text-forest underline">
+                  partnersupport@freshtokry.com
                 </a>
               </p>
               <button
