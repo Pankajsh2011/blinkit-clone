@@ -42,15 +42,32 @@ async function sendOtpEmail({ to, code, appName = 'FreshTokry', phone = '' }) {
     </div>
   `;
 
-  // Option 1: SMTP (Gmail App Password / Custom SMTP)
-  const transporter = getTransporter();
-  if (transporter) {
-    const from = process.env.SMTP_FROM || `"${appName}" <${process.env.SMTP_USER}>`;
-    await transporter.sendMail({ from, to: cleanEmail, subject, html });
-    return { sent: true, via: 'smtp' };
+  // Option 1: Brevo HTTPS API (300 free emails/day, works on Render Free Tier port 443)
+  if (process.env.BREVO_API_KEY) {
+    const senderEmail = (process.env.SMTP_USER && process.env.SMTP_USER.includes('@'))
+      ? process.env.SMTP_USER
+      : 'info@freshtokry.com';
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'api-key': process.env.BREVO_API_KEY,
+      },
+      body: JSON.stringify({
+        sender: { name: appName, email: senderEmail },
+        to: [{ email: cleanEmail }],
+        subject,
+        htmlContent: html,
+      }),
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Brevo error: ${errText}`);
+    }
+    return { sent: true, via: 'brevo' };
   }
 
-  // Option 2: Resend API (optional)
+  // Option 2: Resend HTTPS API (100 free emails/day, works on Render Free Tier port 443)
   if (process.env.RESEND_API_KEY) {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -70,6 +87,14 @@ async function sendOtpEmail({ to, code, appName = 'FreshTokry', phone = '' }) {
       throw new Error(`Resend error: ${errText}`);
     }
     return { sent: true, via: 'resend' };
+  }
+
+  // Option 3: SMTP (for VPS/Paid Render; Render Free Tier blocks ports 465/587)
+  const transporter = getTransporter();
+  if (transporter) {
+    const from = process.env.SMTP_FROM || `"${appName}" <${process.env.SMTP_USER}>`;
+    await transporter.sendMail({ from, to: cleanEmail, subject, html });
+    return { sent: true, via: 'smtp' };
   }
 
   return { sent: false, reason: 'SMTP_USER/SMTP_PASS not configured on server' };
