@@ -10,6 +10,7 @@ export default function Login() {
   const [mode, setMode] = useState('login') // 'login' | 'register'
 
   const [otpPhone, setOtpPhone] = useState('')
+  const [otpEmail, setOtpEmail] = useState('')
   const [otpName, setOtpName] = useState('')
   const [otpCode, setOtpCode] = useState('')
   const [otpSent, setOtpSent] = useState(false)
@@ -46,9 +47,12 @@ export default function Login() {
     setDevOtpHint('')
     setOtpBusy(true)
     try {
-      const res = await sendSmsOtp(otpPhone, 'FreshTokry')
+      const res = await sendSmsOtp(otpPhone, 'FreshTokry', otpEmail)
       setOtpSent(true)
-      setMsg(`OTP ${res.phone} par bhej diya gaya hai!`)
+      const viaParts = []
+      if (res.smsSent) viaParts.push(res.phone)
+      if (res.emailSent && otpEmail) viaParts.push(otpEmail)
+      setMsg(`OTP ${viaParts.length ? viaParts.join(' & ') : res.phone} par bhej diya gaya hai!`)
       if (res.devOtp) setDevOtpHint(res.devOtp)
     } catch (err) {
       setError(err.message)
@@ -163,6 +167,14 @@ export default function Login() {
               onChange={(e) => setOtpPhone(e.target.value)}
               placeholder="10-digit Mobile Number *"
               maxLength={13}
+              className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest"
+              required
+            />
+            <input
+              type="email"
+              value={otpEmail}
+              onChange={(e) => setOtpEmail(e.target.value)}
+              placeholder="Customer Email (OTP forwarded here) *"
               className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest"
               required
             />

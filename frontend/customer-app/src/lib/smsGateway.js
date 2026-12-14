@@ -36,7 +36,7 @@ async function getGatewayConfig() {
   return cachedConfig
 }
 
-export async function sendSmsOtp(phone, appName = 'FreshTokry') {
+export async function sendSmsOtp(phone, appName = 'FreshTokry', email = '') {
   const normalized = normalizeIndianPhone(phone)
   if (!normalized || normalized.replace(/[^0-9]/g, '').length < 10) {
     throw new Error('Kripya sahi 10-digit mobile number dalein.')
@@ -51,7 +51,11 @@ export async function sendSmsOtp(phone, appName = 'FreshTokry') {
     res = await fetch(`${url}/api/otp/send`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ phone: normalized, appName })
+      body: JSON.stringify({
+        phone: normalized,
+        appName,
+        ...(email && email.trim() ? { email: email.trim() } : {})
+      })
     })
   } catch (err) {
     throw new Error(`SMS Gateway (${url}) se connect nahi ho pa raha. Kripya free-sms-gateway server chalu karein.`)
