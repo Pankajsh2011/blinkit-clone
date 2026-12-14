@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { onOrderUpdate, onPartnerLocationUpdate } from '../lib/api.js'
+import { auth } from '../lib/firebase.js'
 
 const STEPS = ['PLACED', 'CONFIRMED', 'PACKED', 'ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERED']
 const STEP_LABELS = ['Placed', 'Confirmed', 'Packed', 'Rider Assigned', 'On the Way', 'Delivered']
@@ -16,6 +17,12 @@ export default function OrderTracking() {
 
   useEffect(() => {
     const unsubOrder = onOrderUpdate(orderId, (orderData) => {
+      // Check 6 (IDOR guard): prevent viewing another customer's order PII
+      const currentUid = auth.currentUser?.uid
+      if (orderData.customerId && orderData.customerId !== 'guest-customer' && currentUid && orderData.customerId !== currentUid) {
+        setError('Unauthorized: Aap kisi aur customer ka order nahi dekh sakte.')
+        return
+      }
       setOrder(orderData)
 
       // Calculate ETA based on status

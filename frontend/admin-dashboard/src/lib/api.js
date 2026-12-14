@@ -1012,11 +1012,19 @@ export async function deleteOrder(orderId) {
   return { success: true }
 }
 
-// ── Image Upload ──
+// ── Image Upload (Check 13: strict MIME + size + sanitized filename) ──
 export async function uploadProductImage(file) {
-  const filename = `${Date.now()}_${file.name}`
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+  if (!file || !allowedTypes.includes(file.type)) {
+    throw new Error('Only JPG, PNG, WEBP, or GIF images are allowed.')
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Image size must be 5 MB or less.')
+  }
+  const safeName = String(file.name || 'image.png').replace(/[^a-zA-Z0-9._-]/g, '_')
+  const filename = `${Date.now()}_${safeName}`
   const storageRef = ref(storage, `products/${filename}`)
-  await uploadBytes(storageRef, file)
+  await uploadBytes(storageRef, file, { contentType: file.type })
   return getDownloadURL(storageRef)
 }
 

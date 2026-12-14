@@ -14,15 +14,15 @@ export function CartProvider({ children }) {
           ? Number(product.selectedPrice)
           : (product.sellingPrice ?? product.selling_price ?? 0))
     const cutting = cuttingPreference || product.cuttingPreference || null
-    const extraCutFee = (cutting && cutting !== 'Whole (No Cut)' && cutting !== 'Whole') ? Number(cuttingFee || 0) : 0
-    const price = basePrice + extraCutFee
+    const extraCutFee = (cutting && cutting !== 'Whole (No Cut)' && cutting !== 'Whole') ? Math.max(0, Number(cuttingFee || 0)) : 0
+    const price = Math.max(0, basePrice) + extraCutFee
     const itemKey = `${product.id}__${unit}__${cutting || 'default'}`
 
     setItems((prev) => {
       const existing = prev.find((i) => (i.cartItemId && i.cartItemId === itemKey) || (!i.cartItemId && i.product_id === product.id && i.unit === unit))
       if (existing) {
         return prev.map((i) => ((i.cartItemId && i.cartItemId === itemKey) || (!i.cartItemId && i.product_id === product.id && i.unit === unit))
-          ? { ...i, quantity: i.quantity + 1 }
+          ? { ...i, quantity: Math.max(1, Math.floor(Number(i.quantity || 0)) + 1) }
           : i)
       }
       return [...prev, {

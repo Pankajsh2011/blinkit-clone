@@ -11,6 +11,7 @@ export default function Home() {
   const [error, setError] = useState(null)
   const [storeSettings, setStoreSettings] = useState(null)
   const [activeStoreId, setActiveStoreId] = useState(null)
+  const [storesRanked, setStoresRanked] = useState([])
 
   const [selectedProduct, setSelectedProduct] = useState(null)
   const [modalUnitIdx, setModalUnitIdx] = useState(0)
@@ -28,16 +29,22 @@ export default function Home() {
     try {
       const savedLoc = JSON.parse(localStorage.getItem('freshtokry_location') || 'null')
       getNearestStore(savedLoc?.lat || 29.1492, savedLoc?.lng || 75.7217)
-        .then((store) => { if (store?.id) setActiveStoreId(store.id) })
+        .then((store) => {
+          if (store?.id) setActiveStoreId(store.id)
+          if (store?.storesRanked) setStoresRanked(store.storesRanked)
+        })
         .catch(() => {})
     } catch {
-      getNearestStore(29.1492, 75.7217).then((store) => { if (store?.id) setActiveStoreId(store.id) }).catch(() => {})
+      getNearestStore(29.1492, 75.7217).then((store) => {
+        if (store?.id) setActiveStoreId(store.id)
+        if (store?.storesRanked) setStoresRanked(store.storesRanked)
+      }).catch(() => {})
     }
   }, [])
 
   useEffect(() => {
-    getProducts(activeCategory, search, activeStoreId).then(setProducts).catch((e) => setError(e.message))
-  }, [activeCategory, search, activeStoreId])
+    getProducts(activeCategory, search, activeStoreId, storesRanked).then(setProducts).catch((e) => setError(e.message))
+  }, [activeCategory, search, activeStoreId, storesRanked])
 
   function openProductDetails(p) {
     setSelectedProduct(p)

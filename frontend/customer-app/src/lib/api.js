@@ -1,5 +1,5 @@
 import { db, auth } from './firebase.js'
-import { collection, query, where, orderBy, getDocs, doc, getDoc, setDoc, addDoc, onSnapshot, serverTimestamp, increment } from 'firebase/firestore'
+import { collection, query, where, orderBy, getDocs, doc, getDoc, setDoc, addDoc, onSnapshot, serverTimestamp, increment, arrayUnion } from 'firebase/firestore'
 
 function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371
@@ -18,7 +18,7 @@ export async function getCategories() {
   return snap.docs.map(d => ({ id: d.id, ...d.data() }))
 }
 
-export async function getProducts(categoryId = null, search = '', darkStoreId = null) {
+export async function getProducts(categoryId = null, search = '', darkStoreId = null, storesRanked = []) {
   let q = query(collection(db, 'products'), where('isActive', '==', true))
   if (categoryId) {
     q = query(collection(db, 'products'), where('isActive', '==', true), where('categoryId', '==', categoryId))
@@ -44,23 +44,50 @@ export async function getProducts(categoryId = null, search = '', darkStoreId = 
     })
   }
 
+  const distMap = {}
+  ;(storesRanked || []).forEach((s, idx) => {
+    distMap[s.id] = Number.isFinite(s.distanceKm) ? s.distanceKm : idx
+  })
+
   let products = snap.docs.map(d => {
     const data = d.data()
     const stockInfo = stockMap[d.id]
     let stockQuantity = null
     let inStock = data.inStock !== false
+    const effectiveStoreId = data.storeId || darkStoreId
 
     if (inStock && stockInfo?.hasRecord) {
-      if (darkStoreId && stockInfo.byStore[darkStoreId] !== undefined) {
-        stockQuantity = stockInfo.byStore[darkStoreId]
+      if (effectiveStoreId && stockInfo.byStore[effectiveStoreId] !== undefined) {
+        stockQuantity = stockInfo.byStore[effectiveStoreId]
       } else {
         stockQuantity = stockInfo.totalQty
       }
       inStock = stockQuantity > 0
     }
 
-    return { id: d.id, ...data, stockQuantity, inStock }
+    const storeDist = data.storeId
+      ? (distMap[data.storeId] !== undefined ? distMap[data.storeId] : (data.storeId === darkStoreId ? 0 : 9999))
+      : 5000
+
+    return { id: d.id, ...data, stockQuantity, inStock, _storeDist: storeDist }
   })
+
+  // Deduplicate same products across multiple vendors by nearest in-stock vendor
+  const dedupedMap = new Map()
+  for (const p of products) {
+    const normKey = `${(p.name || '').trim().toLowerCase()}__${(p.unit || '').trim().toLowerCase()}`
+    const existing = dedupedMap.get(normKey)
+    if (!existing) {
+      dedupedMap.set(normKey, p)
+      continue
+    }
+    const pScore = (p.inStock ? 0 : 100000) + p._storeDist
+    const eScore = (existing.inStock ? 0 : 100000) + existing._storeDist
+    if (pScore < eScore || (pScore === eScore && Number(p.sellingPrice || 0) < Number(existing.sellingPrice || 0))) {
+      dedupedMap.set(normKey, p)
+    }
+  }
+  products = Array.from(dedupedMap.values())
 
   if (search) {
     const lower = search.toLowerCase()
@@ -71,26 +98,24 @@ export async function getProducts(categoryId = null, search = '', darkStoreId = 
 
 export async function getNearestStore(lat, lng) {
   try {
-    const snap = await getDocs(collection(db, 'darkStores'))
-    const stores = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    const [vsSnap, dsSnap] = await Promise.all([
+      getDocs(collection(db, 'vendorStores')).catch(() => null),
+      getDocs(collection(db, 'darkStores')).catch(() => null)
+    ])
+    const vsStores = vsSnap ? vsSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(s => s.isActive !== false) : []
+    const dsStores = dsSnap ? dsSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(s => s.isActive !== false) : []
+    const stores = vsStores.length > 0 ? vsStores : dsStores
     if (stores.length > 0) {
-      let best = stores[0]
-      let minDist = Infinity
-      for (const s of stores) {
-        if (s.lat && s.lng) {
-          const d = haversineKm(lat, lng, parseFloat(s.lat), parseFloat(s.lng))
-          if (d < minDist) {
-            minDist = d
-            best = s
-          }
-        }
-      }
-      return best
+      const ranked = stores.map((s) => {
+        const d = (s.lat && s.lng) ? haversineKm(lat, lng, parseFloat(s.lat), parseFloat(s.lng)) : 9999
+        return { ...s, distanceKm: d }
+      }).sort((a, b) => a.distanceKm - b.distanceKm)
+      return { ...ranked[0], storesRanked: ranked }
     }
   } catch (e) {
     console.warn('Dark store lookup fallback:', e)
   }
-  return { id: 'default-store', name: 'FreshTokry Main Store' }
+  return { id: 'default-store', name: 'FreshTokry Main Store', storesRanked: [] }
 }
 
 const safeNum = (v, fb) => {
@@ -135,22 +160,66 @@ export async function getStoreSettings() {
 
 // ── Orders ──
 export async function placeOrder(data) {
-  const itemsTotal = data.items.reduce((sum, i) => sum + (Number(i.unitPrice || i.unit_price) * Number(i.quantity || 1)), 0)
-  const discountAmount = Number(data.discountAmount || 0)
+  if (!Array.isArray(data.items) || data.items.length === 0) {
+    throw new Error('Cart is empty.')
+  }
+
+  // Check 1 & 2: Validate positive integer quantities & verify prices against Firestore products
+  const verifiedItems = []
+  let itemsTotal = 0
+  for (const rawItem of data.items) {
+    const qty = Math.floor(Number(rawItem.quantity || 0))
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 100) {
+      throw new Error(`Invalid quantity for ${rawItem.product_name || 'item'}`)
+    }
+    const pid = rawItem.product_id || rawItem.productId
+    let verifiedPrice = Math.max(0, Number(rawItem.unitPrice || rawItem.unit_price || 0))
+    if (pid) {
+      try {
+        const pSnap = await getDoc(doc(db, 'products', pid))
+        if (pSnap.exists()) {
+          const pData = pSnap.data()
+          const cutFee = (rawItem.cuttingPreference && rawItem.cuttingPreference !== 'Whole (No Cut)') ? 10 : 0
+          const dbPrice = Number(pData.sellingPrice ?? pData.selling_price ?? verifiedPrice)
+          if (Number.isFinite(dbPrice) && dbPrice >= 0) {
+            verifiedPrice = dbPrice + cutFee
+          }
+        }
+      } catch (_) {}
+    }
+    itemsTotal += verifiedPrice * qty
+    verifiedItems.push({ ...rawItem, unitPrice: verifiedPrice, unit_price: verifiedPrice, quantity: qty })
+  }
+
+  // Check 4: Enforce single-use coupons per customer
+  const cleanCoupon = (data.couponCode || '').trim().toUpperCase()
+  let discountAmount = 0
+  if (cleanCoupon) {
+    if (auth.currentUser?.uid && (cleanCoupon === 'WELCOME100' || cleanCoupon === 'FIRST20')) {
+      const userRef = doc(db, 'users', auth.currentUser.uid)
+      const uSnap = await getDoc(userRef).catch(() => null)
+      const used = Array.isArray(uSnap?.data()?.usedCoupons) ? uSnap.data().usedCoupons : []
+      if (used.includes(cleanCoupon)) {
+        throw new Error(`Coupon ${cleanCoupon} already used on this account.`)
+      }
+    }
+    if (cleanCoupon === 'WELCOME100') discountAmount = Math.min(itemsTotal, 100)
+    else if (cleanCoupon === 'FRESH50') discountAmount = Math.min(itemsTotal, 50)
+    else if (cleanCoupon === 'FIRST20') discountAmount = Math.min(itemsTotal, Math.round(itemsTotal * 0.20))
+  }
+
   const deliveryFee = (itemsTotal >= 200)
     ? 0
-    : ((data.deliveryFee !== undefined && data.deliveryFee !== null && Number.isFinite(Number(data.deliveryFee)))
+    : ((data.deliveryFee !== undefined && data.deliveryFee !== null && Number.isFinite(Number(data.deliveryFee)) && Number(data.deliveryFee) >= 0)
       ? Number(data.deliveryFee)
       : 25)
-  const packagingFee = data.packagingFee !== undefined ? Number(data.packagingFee) : 15
-  const platformFee = data.platformFee !== undefined ? Number(data.platformFee) : 5
-  const codFee = data.paymentMethod === 'COD' ? Number(data.codFee ?? 10) : 0
-  const gstAmount = data.gstAmount !== undefined ? Number(data.gstAmount) : 0
-  const tipAmount = Number(data.tipAmount || 0)
-  const roundOff = data.roundOff !== undefined ? Number(data.roundOff) : 0
-  const grandTotal = data.grandTotal !== undefined 
-    ? Number(data.grandTotal) 
-    : Math.round(Math.max(0, itemsTotal - discountAmount) + deliveryFee + packagingFee + platformFee + codFee + gstAmount + tipAmount)
+  const packagingFee = Math.max(0, Number(data.packagingFee ?? 15))
+  const platformFee = Math.max(0, Number(data.platformFee ?? 5))
+  const codFee = data.paymentMethod === 'COD' ? Math.max(0, Number(data.codFee ?? 10)) : 0
+  const gstAmount = Math.max(0, Number(data.gstAmount ?? 0))
+  const tipAmount = Math.max(0, Number(data.tipAmount || 0))
+  const roundOff = 0
+  const grandTotal = Math.round(Math.max(0, itemsTotal - discountAmount) + deliveryFee + packagingFee + platformFee + codFee + gstAmount + tipAmount)
 
   const docRef = await addDoc(collection(db, 'orders'), {
     customerId: auth.currentUser?.uid || 'guest-customer',
@@ -173,17 +242,23 @@ export async function placeOrder(data) {
     gstAmount,
     deliveryFee,
     discountAmount,
-    couponCode: data.couponCode || null,
+    couponCode: cleanCoupon || null,
     tipAmount,
     roundOff,
     instructions: data.instructions || '',
     freebie: data.freebie || null,
     grandTotal,
     etaMinutes: 15,
-    items: data.items,
+    items: verifiedItems,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
   })
+
+  if (cleanCoupon && auth.currentUser?.uid && (cleanCoupon === 'WELCOME100' || cleanCoupon === 'FIRST20')) {
+    await setDoc(doc(db, 'users', auth.currentUser.uid), {
+      usedCoupons: arrayUnion(cleanCoupon)
+    }, { merge: true }).catch(() => {})
+  }
 
   // Auto-Cashback / Voucher Logic
   if (grandTotal >= 500 && auth.currentUser?.uid) {
