@@ -57,10 +57,20 @@ export default function Checkout() {
   } = state || {}
 
   // Address & Contact
-  const [address, setAddress] = useState('')
+  const [address, setAddress] = useState(() => localStorage.getItem('freshtokri_active_location') || '')
   const [mobile, setMobile] = useState(userProfile?.phone || '')
-  const [lat, setLat] = useState('19.076')
-  const [lng, setLng] = useState('72.877')
+  const [lat, setLat] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('freshtokry_location') || 'null')
+      return saved?.lat ? Number(saved.lat).toFixed(5) : '29.1492'
+    } catch { return '29.1492' }
+  })
+  const [lng, setLng] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('freshtokry_location') || 'null')
+      return saved?.lng ? Number(saved.lng).toFixed(5) : '75.7217'
+    } catch { return '75.7217' }
+  })
 
   // Payment Selection
   const [paymentMethod, setPaymentMethod] = useState('UPI')
@@ -178,38 +188,50 @@ export default function Checkout() {
       return
     }
 
-    setGeoStatus('Detecting GPS location...')
+    setGeoStatus('Detecting exact GPS location...')
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const latitude = pos.coords.latitude
         const longitude = pos.coords.longitude
-        setLat(latitude.toFixed(4))
-        setLng(longitude.toFixed(4))
+        setLat(latitude.toFixed(5))
+        setLng(longitude.toFixed(5))
+        localStorage.setItem('freshtokry_location', JSON.stringify({ lat: latitude, lng: longitude }))
 
+        // 1. Try OpenStreetMap Nominatim (zoom=18) FIRST for exact sector/colony/road
         try {
-          // 1. Try BigDataCloud
-          const bdc = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`)
-          if (bdc.ok) {
-            const data = await bdc.json()
-            const fullStr = [data.locality, data.city, data.principalSubdivision, data.postcode].filter(Boolean).join(', ')
-            if (fullStr) {
-              setAddress(fullStr)
-              setGeoStatus('GPS Address auto-detected ✓')
-              localStorage.setItem('freshtokri_active_location', fullStr)
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`)
+          if (res.ok) {
+            const data = await res.json()
+            const addr = data.address || {}
+            const exactStr = [
+              addr.house_number,
+              addr.road,
+              addr.neighbourhood || addr.suburb || addr.residential || addr.city_district,
+              addr.city || addr.town || addr.state_district,
+              addr.state,
+              addr.postcode
+            ].filter(Boolean).join(', ') || data.display_name
+            if (exactStr) {
+              setAddress(exactStr)
+              setGeoStatus('Exact GPS Address auto-detected ✓')
+              localStorage.setItem('freshtokri_active_location', exactStr)
+              const shortStr = [addr.neighbourhood || addr.suburb || addr.residential || addr.road || addr.city_district, addr.city || addr.town].filter((v, i, a) => v && a.indexOf(v) === i).join(', ')
+              if (shortStr) localStorage.setItem('freshtokri_short_location', shortStr)
               return
             }
           }
         } catch (e) {}
 
-        // 2. Try Nominatim
+        // 2. Fallback to BigDataCloud
         try {
-          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`)
-          if (res.ok) {
-            const data = await res.json()
-            if (data.display_name) {
-              setAddress(data.display_name)
+          const bdc = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`)
+          if (bdc.ok) {
+            const data = await bdc.json()
+            const fullStr = [data.locality, data.city, data.principalSubdivision, data.postcode].filter((v, i, a) => v && a.indexOf(v) === i).join(', ')
+            if (fullStr) {
+              setAddress(fullStr)
               setGeoStatus('GPS Address auto-detected ✓')
-              localStorage.setItem('freshtokri_active_location', data.display_name)
+              localStorage.setItem('freshtokri_active_location', fullStr)
               return
             }
           }
@@ -220,7 +242,7 @@ export default function Checkout() {
       (err) => {
         setGeoStatus('Location access not enabled — please type address below')
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     )
   }
 
@@ -229,21 +251,38 @@ export default function Checkout() {
     if (userProfile?.phone && !mobile) setMobile(userProfile.phone)
   }, [userProfile])
 
-  // Validate address step
-  function handleProceedToPayment() {
+  // Validate address step & save address immediately
+  async function handleProceedToPayment() {
     if (!address.trim()) { setError('Please select or enter a delivery address'); return }
     if (!mobile.trim() || mobile.trim().length < 10) { setError('Please enter a valid 10-digit mobile number'); return }
     setError(null)
+    await saveNewAddress()
     setStep('payment')
   }
 
-  // Save address if new
+  // Save address if new (both localStorage + Firestore)
   async function saveNewAddress() {
-    if (!address.trim() || !user) return
-    const existing = userProfile?.savedAddresses || []
-    if (existing.some(a => a.text === address.trim())) return
-    const updated = [...existing, { id: Date.now().toString(), text: address.trim() }]
-    await setDoc(doc(db, 'users', user.uid), { savedAddresses: updated }, { merge: true })
+    const clean = address.trim()
+    if (!clean) return
+    localStorage.setItem('freshtokri_active_location', clean)
+    let localList = []
+    try {
+      localList = JSON.parse(localStorage.getItem('freshtokri_saved_addresses') || '[]')
+      if (!Array.isArray(localList)) localList = []
+    } catch { localList = [] }
+
+    const dbList = userProfile?.savedAddresses || []
+    const merged = [...dbList]
+    localList.forEach((la) => {
+      if (la?.text && !merged.some((m) => m.text === la.text)) merged.push(la)
+    })
+    if (!merged.some((a) => a.text === clean)) {
+      merged.push({ id: Date.now().toString(), text: clean })
+    }
+    localStorage.setItem('freshtokri_saved_addresses', JSON.stringify(merged))
+    if (user?.uid) {
+      await setDoc(doc(db, 'users', user.uid), { savedAddresses: merged }, { merge: true }).catch(() => {})
+    }
   }
 
   // Get Primary Action URL for selected UPI app
@@ -403,7 +442,19 @@ export default function Checkout() {
     }
   }
 
-  const savedAddresses = userProfile?.savedAddresses || []
+  const savedAddresses = React.useMemo(() => {
+    const dbList = userProfile?.savedAddresses || []
+    let localList = []
+    try {
+      localList = JSON.parse(localStorage.getItem('freshtokri_saved_addresses') || '[]')
+      if (!Array.isArray(localList)) localList = []
+    } catch { localList = [] }
+    const merged = [...dbList]
+    localList.forEach((la) => {
+      if (la?.text && !merged.some((m) => m.text === la.text)) merged.push(la)
+    })
+    return merged
+  }, [userProfile, address, step])
   const upiLinks = pendingOrder ? getUpiDetails(storeUpiId, storeMerchantName, grandTotal, pendingOrder.id) : null
 
   return (
