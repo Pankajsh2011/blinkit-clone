@@ -72,10 +72,10 @@ export async function getProducts(categoryId = null, search = '', darkStoreId = 
     return { id: d.id, ...data, stockQuantity, inStock, _storeDist: storeDist }
   })
 
-  // Deduplicate same products across multiple vendors by nearest in-stock vendor
+  // Deduplicate same products across multiple vendors by normalized name (nearest in-stock vendor wins)
   const dedupedMap = new Map()
   for (const p of products) {
-    const normKey = `${(p.name || '').trim().toLowerCase()}__${(p.unit || '').trim().toLowerCase()}`
+    const normKey = (p.name || '').trim().toLowerCase().replace(/\s+/g, ' ')
     const existing = dedupedMap.get(normKey)
     if (!existing) {
       dedupedMap.set(normKey, p)

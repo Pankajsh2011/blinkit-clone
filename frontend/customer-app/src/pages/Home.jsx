@@ -26,20 +26,27 @@ export default function Home() {
   useEffect(() => {
     getCategories().then(setCategories).catch((e) => setError(e.message))
     getStoreSettings().then(setStoreSettings).catch(() => {})
-    try {
-      const savedLoc = JSON.parse(localStorage.getItem('freshtokry_location') || 'null')
-      getNearestStore(savedLoc?.lat || 29.1492, savedLoc?.lng || 75.7217)
+    const updateNearestFromCoords = (lat, lng) => {
+      getNearestStore(lat, lng)
         .then((store) => {
           if (store?.id) setActiveStoreId(store.id)
           if (store?.storesRanked) setStoresRanked(store.storesRanked)
         })
         .catch(() => {})
-    } catch {
-      getNearestStore(29.1492, 75.7217).then((store) => {
-        if (store?.id) setActiveStoreId(store.id)
-        if (store?.storesRanked) setStoresRanked(store.storesRanked)
-      }).catch(() => {})
     }
+    try {
+      const savedLoc = JSON.parse(localStorage.getItem('freshtokry_location') || 'null')
+      updateNearestFromCoords(savedLoc?.lat || 29.1492, savedLoc?.lng || 75.7217)
+    } catch {
+      updateNearestFromCoords(29.1492, 75.7217)
+    }
+    const onLocUpdated = (e) => {
+      if (e?.detail?.lat && e?.detail?.lng) {
+        updateNearestFromCoords(e.detail.lat, e.detail.lng)
+      }
+    }
+    window.addEventListener('freshtokry:location-updated', onLocUpdated)
+    return () => window.removeEventListener('freshtokry:location-updated', onLocUpdated)
   }, [])
 
   useEffect(() => {

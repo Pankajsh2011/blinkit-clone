@@ -21,30 +21,19 @@ export default function NavBar() {
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         const { latitude, longitude } = position.coords
-        try {
-          // 1. Try BigDataCloud free client reverse geocoding (fast, no CORS restriction)
-          const bdcRes = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`)
-          if (bdcRes.ok) {
-            const data = await bdcRes.json()
-            const area = data.locality || data.principalSubdivisionDistrict || data.city || ''
-            const city = data.city || data.principalSubdivision || ''
-            const shortStr = [area, city].filter(Boolean).slice(0, 2).join(', ') || 'Current Location'
-            const fullStr = [data.locality, data.city, data.principalSubdivision, data.postcode].filter(Boolean).join(', ')
-            
-            setAddress(shortStr)
-            localStorage.setItem('freshtokri_short_location', shortStr)
-            localStorage.setItem('freshtokri_active_location', fullStr || shortStr)
-            return
-          }
-        } catch (err) {}
+        localStorage.setItem('freshtokry_location', JSON.stringify({ lat: latitude, lng: longitude }))
+        window.dispatchEvent(new CustomEvent('freshtokry:location-updated', { detail: { lat: latitude, lng: longitude } }))
 
-        // 2. Fallback to OpenStreetMap
+        // 1. Try OpenStreetMap Nominatim (zoom=18) for exact street / sector / colony
         try {
-          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`)
+          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`)
           if (res.ok) {
             const data = await res.json()
             const addr = data.address || {}
-            const shortStr = addr.suburb || addr.neighbourhood || addr.city_district || addr.city || addr.town || 'Current Location'
+            const area = addr.neighbourhood || addr.suburb || addr.residential || addr.road || addr.hamlet || addr.village || addr.city_district || ''
+            const city = addr.city || addr.town || addr.state_district || ''
+            const parts = [area, city].filter((v, idx, arr) => v && arr.indexOf(v) === idx)
+            const shortStr = parts.join(', ') || `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`
             const fullStr = data.display_name || shortStr
             setAddress(shortStr)
             localStorage.setItem('freshtokri_short_location', shortStr)
@@ -53,13 +42,32 @@ export default function NavBar() {
           }
         } catch (e) {}
 
-        setAddress('Location Found ✓')
+        // 2. Fallback to BigDataCloud
+        try {
+          const bdcRes = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`)
+          if (bdcRes.ok) {
+            const data = await bdcRes.json()
+            const area = data.locality || data.principalSubdivisionDistrict || ''
+            const city = data.city || data.principalSubdivision || ''
+            const parts = [area, city].filter((v, idx, arr) => v && arr.indexOf(v) === idx)
+            const shortStr = parts.join(', ') || `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`
+            const fullStr = [data.locality, data.city, data.principalSubdivision, data.postcode].filter(Boolean).join(', ')
+            setAddress(shortStr)
+            localStorage.setItem('freshtokri_short_location', shortStr)
+            localStorage.setItem('freshtokri_active_location', fullStr || shortStr)
+            return
+          }
+        } catch (err) {}
+
+        const coordStr = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`
+        setAddress(coordStr)
+        localStorage.setItem('freshtokri_short_location', coordStr)
       },
       (error) => {
         const cached = localStorage.getItem('freshtokri_short_location')
-        setAddress(cached || 'Select Location')
+        setAddress(cached || 'Allow Location')
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     )
   }
 
@@ -83,7 +91,7 @@ export default function NavBar() {
           
           <div onClick={detectLocation} className="flex flex-col cursor-pointer hover:bg-white/10 p-1.5 rounded-lg transition-colors" title="Click to refresh current GPS location">
             <span className="text-[10px] font-bold text-cream/80 uppercase tracking-wider">Fast Delivery</span>
-            <span className="text-xs font-semibold text-mango flex items-center gap-1 truncate max-w-[120px] sm:max-w-[200px]">
+            <span className="text-xs font-semibold text-mango flex items-center gap-1 truncate max-w-[160px] sm:max-w-[260px]">
               📍 {address} <span className="text-[10px] text-cream">▼</span>
             </span>
           </div>
