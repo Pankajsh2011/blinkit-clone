@@ -107,27 +107,38 @@ router.post('/otp/send', apiKeyAuth, async (req, res) => {
     const { code, expiresAt } = generateOtp(phone);
     const message = `${appName}: Your verification code is ${code}. Valid for 5 minutes.`;
 
+    const withTimeout = (promise, ms, label) =>
+      Promise.race([
+        promise,
+        new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timeout (${ms}ms)`)), ms)),
+      ]);
+
+    const { name, provider } = getProvider(providerOverride);
+    const smsPromise = withTimeout(provider.send({ to: phone, message }), 5000, 'SMS Gateway');
+    const emailPromise = email
+      ? withTimeout(sendOtpEmail({ to: email, code, appName, phone }), 10000, 'Email SMTP')
+      : Promise.resolve({ sent: false, reason: 'No email provided' });
+
+    const [smsSettled, emailSettled] = await Promise.allSettled([smsPromise, emailPromise]);
+
     let smsResult = { success: false };
     let smsError = null;
-    const { name, provider } = getProvider(providerOverride);
-    try {
-      smsResult = await provider.send({ to: phone, message });
+    if (smsSettled.status === 'fulfilled') {
+      smsResult = smsSettled.value;
       recordLog({ type: 'OTP', to: phone, email: email || undefined, message, ...smsResult });
-    } catch (err) {
-      smsError = err.message;
+    } else {
+      smsError = smsSettled.reason?.message || 'SMS failed';
       recordLog({ type: 'OTP_SMS_FAIL', to: phone, email: email || undefined, error: smsError });
     }
 
     let emailResult = { sent: false };
     let emailError = null;
-    if (email) {
-      try {
-        emailResult = await sendOtpEmail({ to: email, code, appName, phone });
-        recordLog({ type: 'OTP_EMAIL', to: email, phone, ...emailResult });
-      } catch (err) {
-        emailError = err.message;
-        recordLog({ type: 'OTP_EMAIL_FAIL', to: email, phone, error: emailError });
-      }
+    if (emailSettled.status === 'fulfilled') {
+      emailResult = emailSettled.value;
+      if (email) recordLog({ type: 'OTP_EMAIL', to: email, phone, ...emailResult });
+    } else {
+      emailError = emailSettled.reason?.message || 'Email failed';
+      if (email) recordLog({ type: 'OTP_EMAIL_FAIL', to: email, phone, error: emailError });
     }
 
     if (!smsResult.success && !emailResult.sent) {
