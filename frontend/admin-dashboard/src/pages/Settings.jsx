@@ -27,7 +27,7 @@ export default function Settings() {
     allowCustomerTips: true,
     tipOptions: '10, 20, 30, 50',
     // SMS Gateway Controls
-    smsGatewayUrl: 'http://localhost:4000',
+    smsGatewayUrl: 'https://freshtokry-sms-gateway.onrender.com',
     smsGatewayKey: 'changeme-local-key'
   })
   const [loading, setLoading] = useState(true)
@@ -533,12 +533,12 @@ export default function Settings() {
               <label className="text-xs font-bold text-ink">SMS Gateway URL</label>
               <input
                 type="url"
-                value={form.smsGatewayUrl || 'http://localhost:4000'}
+                value={form.smsGatewayUrl || 'https://freshtokry-sms-gateway.onrender.com'}
                 onChange={(e) => setForm({ ...form, smsGatewayUrl: e.target.value })}
                 placeholder="https://your-sms-gateway.onrender.com"
                 className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mt-1 font-mono text-forest bg-slate-50"
               />
-              <p className="text-[10px] text-ink/50 mt-1">Local test: <code>http://localhost:4000</code> | Live ke liye apna HTTPS URL dalein</p>
+              <p className="text-[10px] text-ink/50 mt-1">Local test: <code>https://freshtokry-sms-gateway.onrender.com</code> | Live ke liye apna HTTPS URL dalein</p>
             </div>
 
             <div>

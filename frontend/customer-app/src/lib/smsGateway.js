@@ -1,7 +1,7 @@
 import { doc, getDoc } from 'firebase/firestore'
 import { db } from './firebase.js'
 
-const DEFAULT_GATEWAY_URL = import.meta.env.VITE_SMS_GATEWAY_URL || 'http://localhost:4000'
+const DEFAULT_GATEWAY_URL = import.meta.env.VITE_SMS_GATEWAY_URL || 'https://freshtokry-sms-gateway.onrender.com'
 const DEFAULT_API_KEY = import.meta.env.VITE_SMS_GATEWAY_KEY || 'changeme-local-key'
 
 let cachedConfig = null
