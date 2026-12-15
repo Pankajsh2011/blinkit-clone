@@ -22,7 +22,10 @@ export default function Products({ user }) {
     image_url: '',
     allowCutting: false,
     cuttingPrice: '10',
-    variants: []
+    variants: [],
+    isFoodItem: false,
+    prepTimeMins: '15',
+    addonsText: ''
   })
   const [editingId, setEditingId] = useState(null)
   const [error, setError] = useState(null)
@@ -94,7 +97,10 @@ export default function Products({ user }) {
       image_url: '',
       allowCutting: false,
       cuttingPrice: '10',
-      variants: []
+      variants: [],
+      isFoodItem: false,
+      prepTimeMins: '15',
+      addonsText: ''
     })
   }
 
@@ -123,6 +129,16 @@ export default function Products({ user }) {
             : 10)
         : null
 
+      const parsedAddons = String(form.addonsText || '')
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean)
+        .map(entry => {
+          const [aName, aPrice] = entry.split(':')
+          return { name: (aName || '').trim(), price: Math.max(0, parseFloat(aPrice || 0) || 0) }
+        })
+        .filter(a => a.name)
+
       const payload = {
         ...form,
         mrp: parseFloat(form.mrp),
@@ -130,6 +146,9 @@ export default function Products({ user }) {
         allowCutting: !!form.allowCutting,
         cuttingPrice: parsedCutPrice,
         variants: cleanVariants,
+        isFoodItem: !!form.isFoodItem,
+        prepTimeMins: form.isFoodItem ? (parseInt(form.prepTimeMins || '15', 10) || 15) : null,
+        addons: form.isFoodItem ? parsedAddons : [],
         ...(isVendor && vendorStoreId ? { storeId: vendorStoreId, storeName: user?.storeName || 'Vendor' } : {})
       }
 
@@ -523,6 +542,66 @@ export default function Products({ user }) {
               Koi additional variant nahi joda gaya hai. Product basic unit ({form.unit || '1 pc'} @ ₹{form.selling_price || 0}) par bikega.
             </p>
           )}
+
+          {/* 🍽️ Food / Restaurant Item Option */}
+          <div className="pt-2 border-t border-ink/10 space-y-2">
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="isFoodItem"
+                checked={!!form.isFoodItem}
+                onChange={(e) => setForm({ ...form, isFoodItem: e.target.checked })}
+                className="w-4 h-4 rounded text-orange-600 accent-orange-600 cursor-pointer"
+              />
+              <label htmlFor="isFoodItem" className="text-xs font-bold text-ink cursor-pointer flex items-center gap-1.5">
+                <span>🍽️ Food / Restaurant Menu Item</span>
+                <span className="text-[10px] text-orange-800 bg-orange-100 font-semibold px-2 py-0.5 rounded-full">
+                  Half/Full Portions + Add-ons + Prep Time
+                </span>
+              </label>
+            </div>
+            {form.isFoodItem && (
+              <div className="p-3 bg-orange-50 border border-orange-200 rounded-xl grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div>
+                  <label className="font-bold text-orange-950 block mb-1">Prep Time (mins)</label>
+                  <input
+                    type="number"
+                    min="5"
+                    value={form.prepTimeMins}
+                    onChange={(e) => setForm({ ...form, prepTimeMins: e.target.value })}
+                    className="w-full border border-orange-300 rounded-lg p-1.5 bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-orange-950 block mb-1">Add-ons (Name:Price, comma separated)</label>
+                  <input
+                    placeholder="e.g. Extra Cheese:30, Extra Butter:20, Spicy Dip:15"
+                    value={form.addonsText}
+                    onChange={(e) => setForm({ ...form, addonsText: e.target.value })}
+                    className="w-full border border-orange-300 rounded-lg p-1.5 bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const base = parseFloat(form.selling_price) || 100
+                      setForm({
+                        ...form,
+                        variants: [
+                          { unit: 'Half', mrp: String(Math.round(base * 1.15)), price: String(base) },
+                          { unit: 'Full', mrp: String(Math.round(base * 2)), price: String(Math.round(base * 1.8)) }
+                        ]
+                      })
+                    }}
+                    className="text-[11px] bg-orange-600 text-white font-bold px-3 py-1 rounded-lg hover:bg-orange-700"
+                  >
+                    + Auto-Add Half / Full Portions
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* ✂️ On-Demand Custom Vegetable Cutting Checkbox */}
           <div className="flex items-center gap-2 pt-2 border-t border-ink/10">

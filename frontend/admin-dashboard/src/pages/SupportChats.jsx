@@ -36,6 +36,9 @@ function playCustomerMessageAlarm() {
 }
 
 export default function SupportChats() {
+  const [activeView, setActiveView] = useState('chats') // 'chats' | 'tickets'
+  const [tickets, setTickets] = useState([])
+  const [ticketNoteMap, setTicketNoteMap] = useState({})
   const [chats, setChats] = useState([])
   const [selectedChatId, setSelectedChatId] = useState(null)
   const [messages, setMessages] = useState([])
@@ -79,6 +82,34 @@ export default function SupportChats() {
 
     return unsub
   }, [soundEnabled, selectedChatId])
+
+  // Real-time listener for Partner Support Tickets
+  useEffect(() => {
+    const q = query(collection(db, 'supportTickets'))
+    const unsub = onSnapshot(q, (snapshot) => {
+      const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
+      list.sort((a, b) => {
+        const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0
+        const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0
+        return tb - ta
+      })
+      setTickets(list)
+    }, () => {})
+    return () => unsub()
+  }, [])
+
+  async function updateTicketStatus(ticket, nextStatus) {
+    try {
+      const note = ticketNoteMap[ticket.id] !== undefined ? ticketNoteMap[ticket.id] : (ticket.resolutionNote || '')
+      await updateDoc(doc(db, 'supportTickets', ticket.id), {
+        status: nextStatus,
+        resolutionNote: note,
+        updatedAt: serverTimestamp()
+      })
+    } catch (err) {
+      alert('Ticket update error: ' + err.message)
+    }
+  }
 
   // 2. Listen for messages of selected chat
   useEffect(() => {
@@ -234,7 +265,21 @@ export default function SupportChats() {
           <p className="text-xs text-ink/50">Real-time two-way customer messaging & issue resolution</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex bg-slate-100 p-1 rounded-xl border border-ink/10">
+            <button
+              onClick={() => setActiveView('chats')}
+              className={`text-xs font-bold px-3 py-1 rounded-lg transition-colors ${activeView === 'chats' ? 'bg-forest text-white shadow-sm' : 'text-ink/70'}`}
+            >
+              💬 Customer Chats ({chats.length})
+            </button>
+            <button
+              onClick={() => setActiveView('tickets')}
+              className={`text-xs font-bold px-3 py-1 rounded-lg transition-colors ${activeView === 'tickets' ? 'bg-forest text-white shadow-sm' : 'text-ink/70'}`}
+            >
+              🎫 Partner Tickets ({tickets.filter(t => t.status !== 'RESOLVED').length} Open)
+            </button>
+          </div>
           <button
             onClick={() => setSoundEnabled(!soundEnabled)}
             className={`text-xs font-bold px-3 py-1.5 rounded-full border transition-colors flex items-center gap-1 ${
@@ -252,7 +297,65 @@ export default function SupportChats() {
         </div>
       </div>
 
-      {/* Main Chat Interface Split-Pane */}
+      {activeView === 'tickets' ? (
+        <div className="bg-white rounded-2xl border border-ink/10 p-4 shadow-sm space-y-3">
+          <div className="flex justify-between items-center border-b border-ink/10 pb-2">
+            <h3 className="font-bold text-sm text-ink">🎫 Delivery Partner Support Tickets ({tickets.length})</h3>
+            <span className="text-xs text-ink/50">Updates reflect live in Partner App</span>
+          </div>
+          {tickets.length === 0 ? (
+            <p className="text-center py-12 text-ink/40 text-sm">No partner support tickets raised yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {tickets.map((t) => (
+                <div key={t.id} className="border border-ink/10 rounded-xl p-3.5 bg-slate-50/60 space-y-2">
+                  <div className="flex flex-wrap justify-between items-start gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-ink">#{t.id.slice(0, 8)}</span>
+                        <span className="text-[11px] font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded">{t.category || 'General'}</span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${t.status === 'RESOLVED' ? 'bg-green-100 text-green-800' : t.status === 'IN_PROGRESS' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-700'}`}>
+                          {t.status || 'OPEN'}
+                        </span>
+                      </div>
+                      <p className="font-bold text-sm text-ink mt-1">{t.subject || 'Support Query'}</p>
+                      <p className="text-xs text-ink/70 mt-0.5">{t.description}</p>
+                      <p className="text-[11px] text-ink/50 mt-1">
+                        Rider: <strong>{t.riderName || t.raisedBy || 'Partner'}</strong> {t.riderPhone ? `(${t.riderPhone})` : ''} {t.orderId ? `• Order: ${t.orderId}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-ink/10">
+                    <input
+                      type="text"
+                      placeholder="Write resolution note for partner..."
+                      value={ticketNoteMap[t.id] !== undefined ? ticketNoteMap[t.id] : (t.resolutionNote || '')}
+                      onChange={(e) => setTicketNoteMap({ ...ticketNoteMap, [t.id]: e.target.value })}
+                      className="flex-1 border border-ink/20 rounded-lg px-3 py-1.5 text-xs bg-white"
+                    />
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => updateTicketStatus(t, 'IN_PROGRESS')}
+                        className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg"
+                      >
+                        In Progress
+                      </button>
+                      <button
+                        onClick={() => updateTicketStatus(t, 'RESOLVED')}
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg"
+                      >
+                        ✅ Resolve
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
+      /* Main Chat Interface Split-Pane */
       <div className="bg-white rounded-2xl border border-ink/10 overflow-hidden shadow-sm grid grid-cols-1 md:grid-cols-12 min-h-[620px] max-h-[82vh]">
         {/* ========== LEFT PANE: CONVERSATION LIST (4 cols) ========== */}
         <div className="md:col-span-4 border-r border-ink/10 flex flex-col bg-slate-50/50">
@@ -570,6 +673,8 @@ export default function SupportChats() {
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   )

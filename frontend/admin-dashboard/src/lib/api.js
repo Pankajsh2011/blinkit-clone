@@ -55,6 +55,9 @@ export async function createProduct(data) {
     allowCutting: Boolean(data.allowCutting),
     cuttingPrice: data.cuttingPrice !== undefined ? Number(data.cuttingPrice) : null,
     variants: Array.isArray(data.variants) ? data.variants : [],
+    isFoodItem: Boolean(data.isFoodItem),
+    prepTimeMins: data.prepTimeMins ? Number(data.prepTimeMins) : null,
+    addons: Array.isArray(data.addons) ? data.addons : [],
     storeId: data.storeId || data.darkStoreId || null,
     isActive: true,
     createdAt: serverTimestamp()
@@ -74,6 +77,9 @@ export async function updateProduct(id, data) {
     allowCutting: Boolean(data.allowCutting),
     cuttingPrice: data.cuttingPrice !== undefined ? Number(data.cuttingPrice) : null,
     variants: Array.isArray(data.variants) ? data.variants : [],
+    isFoodItem: Boolean(data.isFoodItem),
+    prepTimeMins: data.prepTimeMins ? Number(data.prepTimeMins) : null,
+    addons: Array.isArray(data.addons) ? data.addons : [],
   }
   if (data.storeId !== undefined) {
     updateData.storeId = data.storeId
@@ -941,6 +947,10 @@ export async function updateOrderStatus(orderId, data) {
   if (data.darkStoreId !== undefined) {
     updateData.darkStoreId = data.darkStoreId
     updateData.storeId = data.darkStoreId
+  }
+  if (data.rejectReason !== undefined) {
+    updateData.rejectReason = data.rejectReason
+    updateData.rejectedBy = data.rejectedBy || 'ADMIN'
   }
   await setDoc(doc(db, 'orders', orderId), updateData, { merge: true })
   

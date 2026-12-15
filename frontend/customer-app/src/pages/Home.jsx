@@ -16,6 +16,7 @@ export default function Home() {
   const [selectedProduct, setSelectedProduct] = useState(null)
   const [modalUnitIdx, setModalUnitIdx] = useState(0)
   const [modalCuttingPref, setModalCuttingPref] = useState('Whole (No Cut)')
+  const [modalAddons, setModalAddons] = useState([])
   const [iosModalApp, setIosModalApp] = useState(null)
 
   const customerApkUrl = storeSettings?.customerApkUrl || 'https://github.com/Pankajsh2011/blinkit-clone/releases/latest/download/FreshTokry-Customer.apk'
@@ -57,6 +58,7 @@ export default function Home() {
     setSelectedProduct(p)
     setModalUnitIdx(0)
     setModalCuttingPref('Whole (No Cut)')
+    setModalAddons([])
     window.history.pushState({ modal: 'product-details', productId: p.id }, '')
   }
 
@@ -461,6 +463,41 @@ export default function Home() {
                       </div>
                     </div>
 
+                    {/* 🍽️ Food Prep Time & Add-ons */}
+                    {selectedProduct.isFoodItem && (
+                      <div className="bg-orange-50/80 p-3 rounded-2xl border border-orange-200 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-bold text-orange-950">🍽️ Kitchen / Restaurant Item</p>
+                          {selectedProduct.prepTimeMins && (
+                            <span className="text-[10px] font-bold bg-white text-orange-800 border border-orange-300 px-2 py-0.5 rounded-full">
+                              ⏱️ Prep ~{selectedProduct.prepTimeMins} mins
+                            </span>
+                          )}
+                        </div>
+                        {Array.isArray(selectedProduct.addons) && selectedProduct.addons.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {selectedProduct.addons.map((ad) => {
+                              const picked = modalAddons.some((m) => m.name === ad.name)
+                              return (
+                                <button
+                                  key={ad.name}
+                                  type="button"
+                                  onClick={() => setModalAddons((prev) =>
+                                    picked ? prev.filter((m) => m.name !== ad.name) : [...prev, ad]
+                                  )}
+                                  className={`px-2.5 py-1 rounded-lg border text-xs font-semibold transition-all ${
+                                    picked ? 'bg-orange-600 text-white border-orange-600' : 'bg-white text-ink border-orange-200'
+                                  }`}
+                                >
+                                  {picked ? '✓ ' : '+ '}{ad.name} {ad.price > 0 ? `(+₹${ad.price})` : ''}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* 🌟 2. ON-DEMAND CUSTOM VEGETABLE CUTTING OPTION */}
                     {(selectedProduct.allowCutting || selectedProduct.categoryId === 'veg' || selectedProduct.name?.toLowerCase().match(/bhindi|palak|tamatar|aloo|pyaaz|gajar|matar|lauki|kheera|gobhi|shimla|paneer|onion|potato|tomato|vegetable|sabzi/)) && (
                       <div className="bg-emerald-50/70 p-3 rounded-2xl border border-emerald-200 space-y-2">
@@ -529,9 +566,9 @@ export default function Home() {
                       <ProductModalAddButton 
                         product={selectedProduct} 
                         selectedUnit={currentOpt.unit} 
-                        selectedPrice={curPrice}
-                        cuttingPreference={modalCuttingPref}
-                        cuttingFee={selectedProduct.cuttingPrice !== undefined && selectedProduct.cuttingPrice !== null && !isNaN(Number(selectedProduct.cuttingPrice)) ? Math.max(0, Number(selectedProduct.cuttingPrice)) : Number(storeSettings?.cuttingCharge ?? 10)}
+                        selectedPrice={curPrice + modalAddons.reduce((s, a) => s + Number(a.price || 0), 0)}
+                        cuttingPreference={modalAddons.length > 0 ? `Add-ons: ${modalAddons.map(a => a.name).join(', ')}` : modalCuttingPref}
+                        cuttingFee={modalAddons.length > 0 ? 0 : (selectedProduct.cuttingPrice !== undefined && selectedProduct.cuttingPrice !== null && !isNaN(Number(selectedProduct.cuttingPrice)) ? Math.max(0, Number(selectedProduct.cuttingPrice)) : Number(storeSettings?.cuttingCharge ?? 10))}
                       />
                     </div>
                   </div>

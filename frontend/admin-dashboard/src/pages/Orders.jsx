@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { onOrdersSnapshot, updateOrderStatus, getDeliveryPartners, onPartnersSnapshot, onWalletsSnapshot, getStoreSettings, pushWalletVoucher, deleteOrder, getVendorStores, getProducts } from '../lib/api.js'
+import { onOrdersSnapshot, updateOrderStatus, getDeliveryPartners, onPartnersSnapshot, onWalletsSnapshot, getStoreSettings, pushWalletVoucher, deleteOrder, getVendorStores, updateVendorStore, getProducts } from '../lib/api.js'
 
 const NEXT_STATUS = {
   PLACED: 'CONFIRMED',
@@ -414,6 +414,22 @@ export default function Orders({ user }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isVendor && currentVendorStore && (
+            <button
+              onClick={async () => {
+                const nextActive = currentVendorStore.isActive === false
+                await updateVendorStore(currentVendorStore.id, { isActive: nextActive })
+                setVendorStores(prev => prev.map(s => s.id === currentVendorStore.id ? { ...s, isActive: nextActive } : s))
+              }}
+              className={`text-xs font-bold px-3 py-1.5 rounded-full border transition-colors ${
+                currentVendorStore.isActive === false
+                  ? 'bg-red-100 text-red-700 border-red-300'
+                  : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+              }`}
+            >
+              {currentVendorStore.isActive === false ? '🔴 Store Closed (Click to Open)' : '🟢 Store Open'}
+            </button>
+          )}
           {/* Sound Alarm Toggle Button */}
           <button
             onClick={() => setSoundEnabled(!soundEnabled)}
@@ -610,6 +626,9 @@ export default function Orders({ user }) {
                       <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${STATUS_COLOR[o.status] || 'bg-ink/10 text-ink'}`}>
                         {o.status.replaceAll('_', ' ')}
                       </span>
+                      {o.rejectReason && (
+                        <p className="text-[10px] text-red-600 font-semibold mt-0.5">Reason: {o.rejectReason}</p>
+                      )}
                       <p className="text-xs font-bold mt-1 text-forest">₹{(o.grandTotal || 0).toFixed(0)}</p>
                       {o.acceptedVendorName && (
                         <p className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded mt-1 inline-block">
@@ -754,6 +773,24 @@ export default function Orders({ user }) {
                           className="bg-mango text-forest font-semibold text-xs px-3 py-1.5 rounded-lg hover:opacity-90 block w-full text-center"
                         >
                           Mark {NEXT_STATUS[o.status].replaceAll('_', ' ')}
+                        </button>
+                      )}
+
+                      {/* Reject Order with Reason */}
+                      {(o.status === 'PLACED' || o.status === 'CONFIRMED') && (
+                        <button
+                          onClick={async () => {
+                            const reason = window.prompt('Order reject karne ka reason likhein (e.g. Out of stock / Store closing):')
+                            if (!reason || !reason.trim()) return
+                            await updateOrderStatus(o.id, {
+                              status: 'CANCELLED',
+                              rejectReason: reason.trim(),
+                              rejectedBy: isVendor ? 'VENDOR' : 'ADMIN'
+                            })
+                          }}
+                          className="bg-red-50 border border-red-200 text-red-700 font-semibold text-xs px-3 py-1.5 rounded-lg hover:bg-red-100 transition-colors block w-full text-center"
+                        >
+                          ✕ Reject Order
                         </button>
                       )}
 

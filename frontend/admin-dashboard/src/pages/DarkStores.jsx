@@ -552,6 +552,16 @@ export default function DarkStores() {
 
                   <td className="p-3 text-right space-x-1 whitespace-nowrap">
                     <button
+                      onClick={async () => {
+                        await updateVendorStore(s.id, { isActive: s.isActive === false })
+                        load()
+                      }}
+                      className={`px-2 py-1 font-bold rounded-lg text-[11px] border ${s.isActive === false ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}
+                      title="Toggle Store Open/Closed"
+                    >
+                      {s.isActive === false ? '🔴 Closed' : '🟢 Open'}
+                    </button>
+                    <button
                       onClick={() => setDetailStore({ store: s, metrics: m, catNames })}
                       className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-lg text-[11px] border border-blue-200"
                     >
