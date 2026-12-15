@@ -1,0 +1,17 @@
+{
+  "title": "Blinkit Clone - 4 Switchable Designs (Option 1: Firebase)",
+  "brief": "Customer app ke 4 professional frontend design options + 4 backend options, taki owner apne hisaab se choose/change kar sake jab chahe",
+  "artboards": [
+    {"file": "01-fresh-green.html", "title": "Fresh Green (Blinkit Style)", "tradeoff": "Sabse familiar, fast grocery ke liye best; food sellers thode kam highlight hote hain", "width": 420, "height": 900},
+    {"file": "02-dark-premium.html", "title": "Dark Premium", "tradeoff": "Premium food/restaurant image, raat me aaramdayak; buzurg users ko light theme zyada pasand aa sakta hai", "width": 420, "height": 900},
+    {"file": "03-clean-minimal.html", "title": "Clean Minimal White", "tradeoff": "Saaf-suthra, padhne me aasan, List layout; visual excitement kam", "width": 420, "height": 900},
+    {"file": "04-bold-market.html", "title": "Bold Market (Offers Focus)", "tradeoff": "Bade banners, offer-heavy, sales zyada; thoda loud lag sakta hai", "width": 420, "height": 900}
+  ],
+  "backendOptions": [
+    {"id": "A", "name": "Firebase (CURRENT - Option 1 CHOSEN)", "stack": "Firestore + Auth + Cloud Functions + Hosting", "pros": "Fast live, real-time tracking free milta hai, kam server cost starting me", "cons": "Rules secure karne padenge, payment gateway khud lagana hoga, vendor lock-in"},
+    {"id": "B", "name": "Laravel Monolith (Blueprint)", "stack": "Laravel + MySQL + Redis + Flutter", "pros": "Full control, multi-vendor settlement aasan, ek server par cheap hosting", "cons": "Naya banana padega, time zyada lagega"},
+    {"id": "C", "name": "Python Microservices (Legacy in repo)", "stack": "FastAPI services + PostgreSQL + Kafka + Docker/K8s", "pros": "Scale zyada ho tab kaam dunga", "cons": "Abhi dead code hai, maintenance mehenga, chhoti team ke liye overkill"},
+    {"id": "D", "name": "Hybrid (Recommended Long-Term)", "stack": "Firebase frontend/auth + Laravel backend payment/settlement ke liye", "pros": "Speed + control dono", "cons": "Do system maintain karne padenge, setup time"}
+  ],
+  "howToChangeFrontend": "Koi ek artboard choose karo (1-4), main usi design ko asli React apps (customer/admin/delivery) me theme bana dunga. Baad me kabhi bhi dusra design bolne se sirf theme/layout badlega - backend aur data same rahenge. Isi liye design ko CSS variables (rang, radius, font) me rakhenge."
+}

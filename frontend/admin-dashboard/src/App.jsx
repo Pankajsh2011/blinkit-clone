@@ -1,3 +1,4 @@
+import { initTheme } from './lib/theme.js'
 import React, { useState, useEffect } from 'react'
 import { Routes, Route, Link, useLocation } from 'react-router-dom'
 import { auth } from './lib/firebase.js'
@@ -9,6 +10,7 @@ import Inventory from './pages/Inventory.jsx'
 import DarkStores from './pages/DarkStores.jsx'
 import Categories from './pages/Categories.jsx'
 import Settings from './pages/Settings.jsx'
+import DesignTheme from './pages/DesignTheme.jsx'
 import Riders from './pages/Riders.jsx'
 import Customers from './pages/Customers.jsx'
 import SupportChats from './pages/SupportChats.jsx'
@@ -27,6 +29,7 @@ const SUPER_ADMIN_NAV = [
   { path: '/stores', label: 'Vendor Stores 🏪' },
   { path: '/settlements', label: 'Settlements & Payouts 💰' },
   { path: '/support', label: 'Live Support 💬' },
+  { path: '/design', label: 'Design Theme 🎨' },
   { path: '/settings', label: 'Settings ⚙️' },
 ]
 
@@ -39,6 +42,7 @@ const VENDOR_NAV = [
 ]
 
 export default function App() {
+  useEffect(()=>initTheme(),[])
   const { pathname } = useLocation()
   const [adminUser, setAdminUser] = useState(() => {
     try {
@@ -251,6 +255,7 @@ export default function App() {
           <Route path="/inventory" element={<Inventory user={adminUser} />} />
           <Route path="/stores" element={isVendor ? <VendorSettlements user={adminUser} /> : <DarkStores />} />
           <Route path="/settlements" element={<VendorSettlements user={adminUser} />} />
+          <Route path="/design" element={<DesignTheme />} />
           <Route path="/settings" element={isVendor ? <VendorSettlements user={adminUser} /> : <Settings />} />
         </Routes>
       </main>

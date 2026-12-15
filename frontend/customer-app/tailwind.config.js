@@ -3,10 +3,10 @@ export default {
   theme: {
     extend: {
       colors: {
-        forest: { DEFAULT: "#0F3D2E", light: "#175A44", dark: "#0A2B20" },
-        mango: { DEFAULT: "#F4A100", dark: "#D68C00" },
-        cream: "#FAFAF7",
-        ink: "#1C1C1C",
+        forest: { DEFAULT: "rgb(var(--forest) / <alpha-value>)", light: "rgb(var(--forest-light) / <alpha-value>)", dark: "rgb(var(--forest-dark) / <alpha-value>)" },
+        mango: { DEFAULT: "rgb(var(--mango) / <alpha-value>)", dark: "#D68C00" },
+        cream: "rgb(var(--cream) / <alpha-value>)",
+        ink: "rgb(var(--ink) / <alpha-value>)",
       },
       fontFamily: {
         display: ["'Space Grotesk'", "sans-serif"],

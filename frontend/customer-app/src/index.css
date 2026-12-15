@@ -7,3 +7,17 @@ h1, h2, h3 { @apply font-display; }
 
 .hide-scrollbar::-webkit-scrollbar { display: none; }
 .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* === FreshTokry 4 Themes (Admin > Design Theme se switchable) === */
+:root{--forest:15 61 46;--forest-light:23 90 68;--forest-dark:10 43 32;--mango:244 161 0;--cream:250 250 247;--ink:28 28 28}
+[data-theme="dark-premium"]{--forest:11 31 23;--forest-light:22 54 40;--forest-dark:6 20 15;--mango:255 176 0;--cream:18 20 18;--ink:245 245 240}
+[data-theme="clean-minimal"]{--forest:29 78 216;--forest-light:59 130 246;--forest-dark:30 64 175;--mango:245 158 11;--cream:255 255 255;--ink:17 24 39}
+[data-theme="bold-market"]{--forest:185 28 28;--forest-light:220 38 38;--forest-dark:127 29 29;--mango:249 115 22;--cream:255 247 237;--ink:28 25 23}
+body{background:rgb(var(--cream));color:rgb(var(--ink));transition:background .35s ease,color .35s ease}
+[data-theme="fresh-green"] body{background:linear-gradient(180deg,rgb(var(--cream)),#f3f7ed)}
+[data-theme="bold-market"] body{background:linear-gradient(180deg,#fff7ed,#fef3c7)}
+.bg-forest{background-image:linear-gradient(135deg,rgb(var(--forest-light)),rgb(var(--forest)) 55%,rgb(var(--forest-dark)))}
+button{transition:transform .15s ease,box-shadow .2s ease}
+button:hover{transform:translateY(-1px)}
+button:active{transform:translateY(0) scale(.98)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}

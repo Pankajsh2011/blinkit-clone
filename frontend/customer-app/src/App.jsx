@@ -1,3 +1,4 @@
+import { initTheme } from './lib/theme.js'
 import React from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { CartProvider } from './context/CartContext.jsx'
@@ -21,6 +22,7 @@ function ProtectedRoute({ children }) {
 }
 
 export default function App() {
+  React.useEffect(()=>initTheme(),[])
   React.useEffect(() => {
     // Intercept back button to prevent app from closing unexpectedly
     function handleBackButton(e) {

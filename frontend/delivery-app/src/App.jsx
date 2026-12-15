@@ -1,3 +1,4 @@
+import { initTheme } from './lib/theme.js'
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { auth, db, storage } from './lib/firebase.js'
 import { sendSmsOtp, verifySmsOtp, extract10DigitPhone } from './lib/smsGateway.js'
@@ -100,6 +101,7 @@ function compressImageToBase64(file, maxWidth = 280, quality = 0.32) {
 }
 
 export default function App() {
+  useEffect(()=>initTheme(),[])
   // Auth state
   const [user, setUser] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
