@@ -785,6 +785,14 @@ export default function HomePage({
                   {activeOrder.status === 'AT_CUSTOMER' && !activeQrModal && (
                     <button
                       onClick={() => {
+                        if (activeOrder.deliveryOtp) {
+                          const entered = window.prompt('Customer se 4-digit Delivery OTP pooch kar dalein:')
+                          if (entered === null) return
+                          if (String(entered).trim() !== String(activeOrder.deliveryOtp).trim()) {
+                            alert('❌ Galat Delivery OTP! Customer ke app par dikh raha 4-digit OTP dalein.')
+                            return
+                          }
+                        }
                         if (onCompleteDelivery) onCompleteDelivery(activeCollectionMethod)
                       }}
                       className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-bold py-3.5 rounded-xl shadow-md text-sm transition-all flex items-center justify-center gap-2"

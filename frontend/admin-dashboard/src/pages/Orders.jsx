@@ -703,12 +703,36 @@ export default function Orders({ user }) {
                               )
                             })}
                           </select>
-                          {selectedPartnerMap[o.id] && (
+                          {selectedPartnerMap[o.id] ? (
                             <button
                               onClick={() => advance(o, 'ASSIGNED', selectedPartnerMap[o.id])}
                               className="bg-purple-600 text-white text-[10px] font-bold px-2 py-1 rounded w-full mt-1"
                             >
                               Assign Partner Now
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => {
+                                const eligible = partners.filter((p) => {
+                                  const { isCashLocked } = getPartnerCashHold(p)
+                                  return !isCashLocked && p.status === 'AVAILABLE'
+                                })
+                                if (eligible.length === 0) {
+                                  alert('No AVAILABLE (unlocked) delivery partner online right now.')
+                                  return
+                                }
+                                const oLat = Number(o.deliveryLat || 29.1492)
+                                const oLng = Number(o.deliveryLng || 75.7217)
+                                const nearest = [...eligible].sort((a, b) => {
+                                  const da = Math.hypot((Number(a.lat || oLat) - oLat), (Number(a.lng || oLng) - oLng))
+                                  const db = Math.hypot((Number(b.lat || oLat) - oLat), (Number(b.lng || oLng) - oLng))
+                                  return da - db
+                                })[0]
+                                advance(o, 'ASSIGNED', nearest.id)
+                              }}
+                              className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold px-2 py-1 rounded w-full mt-1"
+                            >
+                              ⚡ Auto-Assign Nearest
                             </button>
                           )}
                         </div>

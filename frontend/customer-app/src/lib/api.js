@@ -249,6 +249,7 @@ export async function placeOrder(data) {
     freebie: data.freebie || null,
     grandTotal,
     etaMinutes: 15,
+    deliveryOtp: String(Math.floor(1000 + Math.random() * 9000)),
     items: verifiedItems,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()

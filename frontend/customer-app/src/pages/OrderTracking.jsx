@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { onOrderUpdate, onPartnerLocationUpdate } from '../lib/api.js'
-import { auth } from '../lib/firebase.js'
+import { auth, db } from '../lib/firebase.js'
+import { doc, updateDoc, serverTimestamp } from 'firebase/firestore'
 
 const STEPS = ['PLACED', 'CONFIRMED', 'PACKED', 'ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERED']
 const STEP_LABELS = ['Placed', 'Confirmed', 'Packed', 'Rider Assigned', 'On the Way', 'Delivered']
@@ -114,6 +115,37 @@ export default function OrderTracking() {
           </div>
         )}
       </div>
+
+      {/* Delivery OTP & Cancel Order Controls */}
+      {!isDelivered && order.status !== 'CANCELLED' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl border border-ink/10 p-3.5 shadow-sm">
+          {order.deliveryOtp ? (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-ink/70">🔐 Delivery OTP:</span>
+              <span className="font-mono text-base font-black tracking-widest bg-emerald-50 text-forest border border-emerald-200 px-3 py-1 rounded-lg">
+                {order.deliveryOtp}
+              </span>
+            </div>
+          ) : (
+            <span className="text-xs text-ink/50">Order is active</span>
+          )}
+          {(order.status === 'PLACED' || order.status === 'CONFIRMED') && (
+            <button
+              onClick={async () => {
+                if (!window.confirm('Kya aap ye order cancel karna chahte hain?')) return
+                await updateDoc(doc(db, 'orders', order.id), {
+                  status: 'CANCELLED',
+                  cancelledBy: 'CUSTOMER',
+                  updatedAt: serverTimestamp()
+                })
+              }}
+              className="text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 px-3 py-1.5 rounded-lg"
+            >
+              ✕ Cancel Order
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 6-Step Visual Timeline */}
       <div className="bg-white rounded-xl border border-ink/10 p-4 shadow-sm">
