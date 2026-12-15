@@ -6,6 +6,19 @@ const DEFAULT_API_KEY = import.meta.env.VITE_SMS_GATEWAY_KEY || 'changeme-local-
 
 let cachedConfig = null
 
+
+async function gatewayFetch(url, opts = {}) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ctrl = new AbortController()
+    const t = setTimeout(() => ctrl.abort(), 60000)
+    try {
+      return await fetch(url, { ...opts, signal: ctrl.signal })
+    } catch (e) {
+      if (attempt === 1) throw e
+    } finally { clearTimeout(t) }
+  }
+}
+
 export function normalizeIndianPhone(raw) {
   const digits = String(raw || '').replace(/[^0-9]/g, '')
   if (digits.length === 10) return `+91${digits}`
@@ -48,13 +61,13 @@ export async function sendSmsOtp(phone, appName = 'FreshTokry Partner') {
 
   let res
   try {
-    res = await fetch(`${url}/api/otp/send`, {
+    res = await gatewayFetch(`${url}/api/otp/send`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ phone: normalized, appName })
     })
   } catch (err) {
-    throw new Error(`SMS Gateway (${url}) se connect nahi ho pa raha. Kripya free-sms-gateway server chalu karein.`)
+    throw new Error('Server jaag raha hai (free plan kabhi so jata hai) - 10 second baad dobara Send OTP dabao.')
   }
 
   const data = await res.json().catch(() => ({}))
@@ -77,13 +90,13 @@ export async function verifySmsOtp(phone, code) {
 
   let res
   try {
-    res = await fetch(`${url}/api/otp/verify`, {
+    res = await gatewayFetch(`${url}/api/otp/verify`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ phone: normalized, code: cleanCode })
     })
   } catch (err) {
-    throw new Error(`SMS Gateway (${url}) se connect nahi ho pa raha.`)
+    throw new Error('Server se connect nahi ho pa raha - dobara try karo.')
   }
 
   const data = await res.json().catch(() => ({}))
