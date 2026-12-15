@@ -28,13 +28,17 @@ async function send({ to, message }) {
   }
 
   const simNumber = process.env.ANDROID_GATEWAY_SIM ? Number(process.env.ANDROID_GATEWAY_SIM) : undefined;
+  // Indian dual-SIM phones (esp. Airtel) par +91 wala number programmatic SMS me
+  // aksar 'Not Sent' ho jata hai; manual resend 10-digit number se chalta hai.
+  // Isliye gateway ko hamesha 10-digit national number bhejo.
+  const nationalTo = to.startsWith('+91') && to.length === 13 ? to.slice(3) : to;
   const payload = url.includes('/3rdparty/v1')
     ? {
         textMessage: { text: message },
-        phoneNumbers: [to],
+        phoneNumbers: [nationalTo],
         ...(Number.isFinite(simNumber) ? { simNumber } : {}),
       }
-    : { message, phoneNumbers: [to] };
+    : { message, phoneNumbers: [nationalTo] };
 
   const response = await fetch(url, {
     method: 'POST',
