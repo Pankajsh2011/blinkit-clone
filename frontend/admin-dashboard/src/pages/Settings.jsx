@@ -4,6 +4,7 @@ import { getStoreSettings, updateStoreSettings } from '../lib/api.js'
 export default function Settings() {
   const [form, setForm] = useState({
     upiId: 'freshtokry@upi',
+    upiIds: '',
     merchantName: 'FreshTokry Supermarket',
     supportPhone: '+91 9876543210',
     deliveryFee: 25,
@@ -279,6 +280,15 @@ export default function Settings() {
               value={form.upiId}
               onChange={(e) => setForm({ ...form, upiId: e.target.value })}
               className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mt-1 font-mono font-bold text-forest bg-slate-50"
+            />
+            <label className="text-xs font-bold text-ink block mt-3">Extra UPI IDs (Bank Limit Backup)</label>
+            <p className="text-[11px] text-ink/50">Comma se alag karke dusre bank ki UPI IDs dalo — customer ke bank ki limit fail ho to app dusri ID par retry kara degi.</p>
+            <textarea
+              placeholder="e.g. shop2@okhdfcbank, shop3@paytm"
+              value={form.upiIds || ''}
+              onChange={(e) => setForm({ ...form, upiIds: e.target.value })}
+              className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mt-1 font-mono"
+              rows={2}
             />
           </div>
 

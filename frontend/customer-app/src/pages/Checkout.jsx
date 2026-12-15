@@ -76,6 +76,8 @@ export default function Checkout() {
   const [paymentMethod, setPaymentMethod] = useState('UPI')
   const [upiApp, setUpiApp] = useState('phonepe') // 'phonepe' | 'paytm' | 'gpay' | 'any'
   const [storeUpiId, setStoreUpiId] = useState('as.solutions0617@okicici')
+  const [upiIdList, setUpiIdList] = useState(['as.solutions0617@okicici'])
+  const [splitPart, setSplitPart] = useState(0) // 0=full amount, 1=pehla hissa baki, 2=dusra hissa baki
   const [storeMerchantName, setStoreMerchantName] = useState('FreshTokry Supermarket')
   const [storeSettings, setStoreSettings] = useState(null)
   const [categoryMap, setCategoryMap] = useState({})
@@ -168,7 +170,9 @@ export default function Checkout() {
     getStoreSettings().then(s => {
       if (s) {
         setStoreSettings(s)
-        if (s.upiId) setStoreUpiId(s.upiId)
+        const parsedIds = (Array.isArray(s.upiIds) ? s.upiIds.join(',') : (s.upiIds || s.upiId || ''))
+          .split(',').map((x) => x.trim()).filter(Boolean)
+        if (parsedIds.length) { setUpiIdList(parsedIds); setStoreUpiId(parsedIds[0]) }
         if (s.merchantName) setStoreMerchantName(s.merchantName)
       }
     }).catch(() => {})
@@ -365,6 +369,7 @@ export default function Checkout() {
       // Handle UPI Payment Flow
       if (paymentMethod === 'UPI') {
         setPendingOrder({ id: order.id, ...orderPayload })
+        setSplitPart(0)
         setStep('upi_waiting')
 
         // 🚀 Immediately trigger redirection to the chosen UPI app
@@ -383,13 +388,23 @@ export default function Checkout() {
   }
 
   // Confirm UPI Payment Completed
+  const splitFirstAmt = Math.ceil((grandTotal || 0) / 2)
+  const splitSecondAmt = Math.max(0, Math.round(((grandTotal || 0) - splitFirstAmt) * 100) / 100)
+
+  function rotateUpiId() {
+    if (upiIdList.length < 2) return
+    const next = upiIdList[(upiIdList.indexOf(storeUpiId) + 1) % upiIdList.length]
+    setStoreUpiId(next)
+  }
+
   async function handleConfirmUpiPaid() {
     if (!pendingOrder) return
+    if (splitPart === 1) { setSplitPart(2); setError(null); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
     try {
       setPlacing(true)
       await updateDoc(doc(db, 'orders', pendingOrder.id), {
         paymentStatus: 'SUCCESS',
-        paymentCollectedVia: `UPI_${upiApp.toUpperCase()}`,
+        paymentCollectedVia: `UPI_${upiApp.toUpperCase()}${splitPart === 2 ? '_SPLIT2' : ''}`,
         updatedAt: serverTimestamp()
       })
       clearCart()
@@ -848,7 +863,7 @@ export default function Checkout() {
 
             <div>
               <h3 className="text-lg font-bold text-ink">
-                Complete ₹{grandTotal.toFixed(0)} UPI Payment
+                Complete ₹{(splitPart === 2 ? splitSecondAmt : splitPart === 1 ? splitFirstAmt : grandTotal).toFixed(0)} UPI Payment{splitPart > 0 ? ` (Hissa ${splitPart} of 2)` : ''}
               </h3>
               <p className="text-xs text-ink/60 mt-0.5">
                 Order #{pendingOrder.id.slice(0, 8)} · Paying to <strong className="text-forest">{storeMerchantName}</strong>
@@ -930,6 +945,28 @@ export default function Checkout() {
           </div>
 
           {error && <p className="text-red-600 text-sm bg-red-50 p-2.5 rounded-lg border border-red-200">{error}</p>}
+
+          {/* Bank Limit Solution: chhota amount + dusri UPI ID + dusra bank */}
+          <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-left space-y-2">
+            <p className="font-bold text-red-800 text-sm">⚠ "Bank limit exceeded" / "Retry with a smaller amount" aa raha hai?</p>
+            <p className="text-[11px] text-red-800 leading-relaxed">Ye aapke bank ki UPI limit hai (daily ya naye payee ke liye chhoti limit) — payment fail hua hai, paisa kata nahi hai. Neeche diye gaye tareeke try karo:</p>
+            <div className="space-y-1.5 pt-1">
+              <button type="button" onClick={() => setSplitPart(splitPart === 1 ? 2 : 1)} className="w-full bg-red-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs">
+                💳 Amount 2 hisso me pay karo: ₹{splitFirstAmt.toFixed(0)} + ₹{splitSecondAmt.toFixed(0)}
+              </button>
+              {splitPart > 0 && (
+                <a href={getUpiDetails(storeUpiId, storeMerchantName, splitPart === 2 ? splitSecondAmt : splitFirstAmt, pendingOrder.id + '-P' + splitPart).universal} className="w-full bg-white border border-red-300 text-red-700 font-bold py-2.5 px-3 rounded-xl text-xs text-center block">
+                  📱 Hissa {splitPart} pay karo — ₹{(splitPart === 2 ? splitSecondAmt : splitFirstAmt).toFixed(0)} (UPI App khulega)
+                </a>
+              )}
+              {upiIdList.length > 1 && (
+                <button type="button" onClick={rotateUpiId} className="w-full bg-white border border-red-300 text-red-700 font-bold py-2.5 px-3 rounded-xl text-xs">
+                  🔄 Dusri UPI ID par try karo (abhi: {storeUpiId})
+                </button>
+              )}
+              <p className="text-[11px] text-red-800">Ya <strong>dusre bank account</strong> wale UPI app (PhonePe/GPay/Paytm) se try karo, ya neeche <strong>Cash on Delivery</strong> chun lo — order rukega nahi.</p>
+            </div>
+          </div>
 
           {/* Action Buttons: Confirm Paid or Switch to COD */}
           <div className="space-y-2 pt-2">
