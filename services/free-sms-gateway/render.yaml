@@ -10,11 +10,13 @@ services:
       - key: PORT
         value: 4000
       - key: SMS_PROVIDER
-        value: mock
+        value: android-gateway
       - key: API_KEY
         value: changeme-local-key
       - key: OTP_EXPIRY_SECONDS
         value: 300
+      # Cloud mode URL hona chahiye: https://api.sms-gate.app/3rdparty/v1/messages
+      # (phone ke SMS Gateway app me Cloud ON karke jo Login/Password mile wahi USER/PASS me dalna)
       - key: ANDROID_GATEWAY_URL
         sync: false
       - key: ANDROID_GATEWAY_USER

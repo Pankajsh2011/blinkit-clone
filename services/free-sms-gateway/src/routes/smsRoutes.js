@@ -26,6 +26,13 @@ router.get('/health', (_req, res) => {
     activeProvider: (process.env.SMS_PROVIDER || 'mock').toLowerCase(),
     availableProviders,
     totalLogs: smsLogs.length,
+    androidGateway: {
+      urlConfigured: Boolean(process.env.ANDROID_GATEWAY_URL),
+      isCloudUrl: String(process.env.ANDROID_GATEWAY_URL || '').includes('api.sms-gate.app'),
+      isLocalIpUrl: /^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(String(process.env.ANDROID_GATEWAY_URL || '')),
+      userConfigured: Boolean(process.env.ANDROID_GATEWAY_USER),
+      passConfigured: Boolean(process.env.ANDROID_GATEWAY_PASS),
+    },
   });
 });
 
@@ -114,7 +121,7 @@ router.post('/otp/send', apiKeyAuth, async (req, res) => {
       ]);
 
     const { name, provider } = getProvider(providerOverride);
-    const smsPromise = withTimeout(provider.send({ to: phone, message }), 5000, 'SMS Gateway');
+    const smsPromise = withTimeout(provider.send({ to: phone, message }), 15000, 'SMS Gateway');
     const emailPromise = email
       ? withTimeout(sendOtpEmail({ to: email, code, appName, phone }), 10000, 'Email SMTP')
       : Promise.resolve({ sent: false, reason: 'No email provided' });
@@ -155,6 +162,7 @@ router.post('/otp/send', apiKeyAuth, async (req, res) => {
       emailVia: emailResult.via || null,
       emailReason: emailResult.reason || emailError || null,
       smsSent: Boolean(smsResult.success),
+      provider: name,
       expiresAt,
       ...(name === 'mock' ? { devOtp: code } : {}),
     });

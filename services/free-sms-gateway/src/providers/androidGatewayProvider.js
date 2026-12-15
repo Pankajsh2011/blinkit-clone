@@ -12,8 +12,13 @@ async function send({ to, message }) {
   }
 
   // Normalize sms-gate.app cloud endpoint (/3rdparty/v1/messages)
-  if (url.includes('api.sms-gate.app') && url.endsWith('/message')) {
-    url = url + 's';
+  if (url.includes('api.sms-gate.app')) {
+    if (!url.includes('/3rdparty/v1/messages')) {
+      url = 'https://api.sms-gate.app/3rdparty/v1/messages';
+    }
+  }
+  if (/^http:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(url)) {
+    throw new Error('ANDROID_GATEWAY_URL me ghar ke WiFi wala local IP dala hai - Render cloud server use reach nahi kar sakta. SMS Gateway app me Cloud ON karke https://api.sms-gate.app/3rdparty/v1/messages use karo.');
   }
 
   const headers = { 'Content-Type': 'application/json' };
@@ -39,7 +44,12 @@ async function send({ to, message }) {
 
   if (!response.ok) {
     const body = await response.text();
-    throw new Error(`Android Gateway HTTP ${response.status}: ${body}`);
+    const hint = response.status === 401 || response.status === 403
+      ? ' - ANDROID_GATEWAY_USER/PASS galat hai (SMS Gateway app ke Cloud login se hi aate hain)'
+      : response.status === 404
+        ? ' - ANDROID_GATEWAY_URL galat hai, sahi cloud URL: https://api.sms-gate.app/3rdparty/v1/messages'
+        : '';
+    throw new Error(`Android Gateway HTTP ${response.status}${hint}: ${body.slice(0, 200)}`);
   }
 
   const data = await response.json().catch(() => ({}));
