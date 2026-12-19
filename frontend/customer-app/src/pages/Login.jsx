@@ -3,15 +3,15 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext.jsx'
 import { auth } from '../lib/firebase.js'
 import { updateProfile } from 'firebase/auth'
-import { sendSmsOtp, verifySmsOtp } from '../lib/smsGateway.js'
+import { sendSmsOtp, verifySmsOtp, sendEmailOtp, verifyEmailOtp } from '../lib/smsGateway.js'
 
 export default function Login() {
-  const [authTab, setAuthTab] = useState('otp') // 'otp' | 'email'
+  const [authTab, setAuthTab] = useState('otp') // 'otp' | 'email_otp'
+  const [useEmailPassword, setUseEmailPassword] = useState(false)
   const [mode, setMode] = useState('login') // 'login' | 'register'
 
   const [otpPhone, setOtpPhone] = useState('')
   const [otpEmail, setOtpEmail] = useState('')
-  const [otpName, setOtpName] = useState('')
   const [otpCode, setOtpCode] = useState('')
   const [otpSent, setOtpSent] = useState(false)
   const [devOtpHint, setDevOtpHint] = useState('')
@@ -26,7 +26,7 @@ export default function Login() {
   const [error, setError] = useState(null)
   const [msg, setMsg] = useState(null)
   const navigate = useNavigate()
-  const { user, loginWithEmail, registerWithEmail, loginWithPhoneOtp } = useAuth()
+  const { user, loginWithEmail, registerWithEmail, loginWithPhoneOtp, loginWithEmailOtp } = useAuth()
 
   useEffect(() => {
     if (user) {
@@ -38,7 +38,10 @@ export default function Login() {
     // Clear states on mode/tab change
     setError(null)
     setMsg(null)
-  }, [mode, authTab])
+    setOtpSent(false)
+    setOtpCode('')
+    setDevOtpHint('')
+  }, [mode, authTab, useEmailPassword])
 
   async function handleSendPhoneOtp(e) {
     e.preventDefault()
@@ -47,12 +50,9 @@ export default function Login() {
     setDevOtpHint('')
     setOtpBusy(true)
     try {
-      const res = await sendSmsOtp(otpPhone, 'FreshTokry', otpEmail)
+      const res = await sendSmsOtp(otpPhone, 'FreshTokry')
       setOtpSent(true)
-      const viaParts = []
-      if (res.smsSent) viaParts.push(res.phone)
-      if (res.emailSent && otpEmail) viaParts.push(otpEmail)
-      setMsg(`OTP ${viaParts.length ? viaParts.join(' & ') : res.phone} par bhej diya gaya hai!`)
+      setMsg(`OTP ${res.phone} par bhej diya gaya hai!`)
       if (res.devOtp) setDevOtpHint(res.devOtp)
     } catch (err) {
       setError(err.message)
@@ -68,7 +68,41 @@ export default function Login() {
     setOtpBusy(true)
     try {
       await verifySmsOtp(otpPhone, otpCode)
-      await loginWithPhoneOtp(otpPhone, otpName)
+      await loginWithPhoneOtp(otpPhone)
+      navigate('/')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setOtpBusy(false)
+    }
+  }
+
+  async function handleSendEmailOtp(e) {
+    e.preventDefault()
+    setError(null)
+    setMsg(null)
+    setDevOtpHint('')
+    setOtpBusy(true)
+    try {
+      const res = await sendEmailOtp(otpEmail, 'FreshTokry')
+      setOtpSent(true)
+      setMsg(`OTP ${res.email || otpEmail.trim()} par bhej diya gaya hai!`)
+      if (res.devOtp) setDevOtpHint(res.devOtp)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setOtpBusy(false)
+    }
+  }
+
+  async function handleVerifyEmailOtp(e) {
+    e.preventDefault()
+    setError(null)
+    setMsg(null)
+    setOtpBusy(true)
+    try {
+      await verifyEmailOtp(otpEmail, otpCode)
+      await loginWithEmailOtp(otpEmail)
       navigate('/')
     } catch (err) {
       setError(err.message)
@@ -143,10 +177,10 @@ export default function Login() {
         </button>
         <button
           type="button"
-          onClick={() => setAuthTab('email')}
-          className={`py-2 text-xs font-bold rounded-lg transition-all ${authTab === 'email' ? 'bg-forest text-cream shadow-sm' : 'text-ink/70 hover:text-ink'}`}
+          onClick={() => { setAuthTab('email_otp'); setUseEmailPassword(false); }}
+          className={`py-2 text-xs font-bold rounded-lg transition-all ${authTab === 'email_otp' ? 'bg-forest text-cream shadow-sm' : 'text-ink/70 hover:text-ink'}`}
         >
-          📧 Email Login
+          📧 Email OTP
         </button>
       </div>
       
@@ -167,23 +201,8 @@ export default function Login() {
               onChange={(e) => setOtpPhone(e.target.value)}
               placeholder="10-digit Mobile Number *"
               maxLength={13}
-              className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest"
-              required
-            />
-            <input
-              type="email"
-              value={otpEmail}
-              onChange={(e) => setOtpEmail(e.target.value)}
-              placeholder="Enter Your Email *"
-              className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest"
-              required
-            />
-            <input
-              type="text"
-              value={otpName}
-              onChange={(e) => setOtpName(e.target.value)}
-              placeholder="Your Name (optional for new user)"
               className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-4 outline-none focus:border-forest"
+              required
             />
             <button
               disabled={otpBusy}
@@ -230,6 +249,73 @@ export default function Login() {
             </button>
           </form>
         )
+      ) : !useEmailPassword ? (
+        !otpSent ? (
+          <>
+            <form onSubmit={handleSendEmailOtp}>
+              <input
+                type="email"
+                value={otpEmail}
+                onChange={(e) => setOtpEmail(e.target.value)}
+                placeholder="Enter Your Email *"
+                className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-4 outline-none focus:border-forest"
+                required
+              />
+              <button
+                disabled={otpBusy}
+                className="w-full bg-forest text-cream font-bold rounded-xl py-3.5 text-sm hover:opacity-90 shadow-sm disabled:opacity-60"
+              >
+                {otpBusy ? 'Sending OTP...' : 'Send OTP 📧'}
+              </button>
+            </form>
+            <div className="mt-4 text-center">
+              <button
+                type="button"
+                onClick={() => setUseEmailPassword(true)}
+                className="text-xs text-forest font-semibold hover:underline"
+              >
+                Use Email & Password instead
+              </button>
+            </div>
+          </>
+        ) : (
+          <form onSubmit={handleVerifyEmailOtp}>
+            <p className="text-xs text-ink/70 mb-2">
+              OTP sent to <strong>{otpEmail}</strong>{' '}
+              <button
+                type="button"
+                onClick={() => { setOtpSent(false); setOtpCode(''); setDevOtpHint(''); }}
+                className="text-forest font-bold underline ml-1"
+              >
+                Change
+              </button>
+            </p>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value)}
+              placeholder="Enter 6-digit OTP"
+              maxLength={6}
+              className="w-full border border-ink/20 rounded-lg p-3 text-center tracking-widest font-mono text-base mb-4 outline-none focus:border-forest"
+              required
+            />
+            <button
+              disabled={otpBusy}
+              className="w-full bg-forest text-cream font-bold rounded-xl py-3.5 text-sm mb-2 hover:opacity-90 shadow-sm disabled:opacity-60"
+            >
+              {otpBusy ? 'Verifying...' : 'Verify & Log in ✓'}
+            </button>
+            <button
+              type="button"
+              onClick={handleSendEmailOtp}
+              disabled={otpBusy}
+              className="w-full text-xs text-forest font-bold hover:underline py-2"
+            >
+              Resend OTP
+            </button>
+          </form>
+        )
       ) : (
         <>
           <form onSubmit={handleEmailSubmit}>
@@ -254,10 +340,17 @@ export default function Login() {
             </button>
           </form>
 
-          <div className="mt-6 text-center">
-            <button type="button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')} className="text-sm text-forest font-bold hover:underline">
-              {mode === 'login' ? 'New to FreshTokry? Create an account' : 'Already have an account? Log in'}
-            </button>
+          <div className="mt-6 text-center space-y-2">
+            <div>
+              <button type="button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')} className="text-sm text-forest font-bold hover:underline">
+                {mode === 'login' ? 'New to FreshTokry? Create an account' : 'Already have an account? Log in'}
+              </button>
+            </div>
+            <div>
+              <button type="button" onClick={() => setUseEmailPassword(false)} className="text-xs text-ink/60 hover:text-forest font-semibold hover:underline">
+                ← Back to Email OTP
+              </button>
+            </div>
           </div>
         </>
       )}

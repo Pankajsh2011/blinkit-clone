@@ -109,3 +109,46 @@ export async function verifySmsOtp(phone, code) {
   }
   return { ...data, phone: normalized }
 }
+
+export async function sendEmailOtp(email, appName = 'FreshTokry') {
+  const cleanEmail = String(email || '').trim().toLowerCase()
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Kripya sahi Email ID dalein.')
+  }
+  const { url, apiKey } = await getGatewayConfig()
+  const headers = { 'Content-Type': 'application/json' }
+  if (apiKey) headers['x-api-key'] = apiKey
+
+  const res = await fetch(`${url}/api/otp/send`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ email: cleanEmail, appName })
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || data.success === false) {
+    throw new Error(data.error || 'Email OTP bhejne mein error aaya.')
+  }
+  return { ...data, email: cleanEmail }
+}
+
+export async function verifyEmailOtp(email, code) {
+  const cleanEmail = String(email || '').trim().toLowerCase()
+  const cleanCode = String(code || '').trim()
+  if (!cleanCode || cleanCode.length < 4) {
+    throw new Error('Kripya sahi 6-digit OTP code dalein.')
+  }
+  const { url, apiKey } = await getGatewayConfig()
+  const headers = { 'Content-Type': 'application/json' }
+  if (apiKey) headers['x-api-key'] = apiKey
+
+  const res = await fetch(`${url}/api/otp/verify`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ email: cleanEmail, code: cleanCode })
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.verified) {
+    throw new Error(data.error || 'Galat ya expired OTP code.')
+  }
+  return { ...data, email: cleanEmail }
+}

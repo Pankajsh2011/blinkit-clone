@@ -1,7 +1,7 @@
 import { initTheme } from './lib/theme.js'
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { auth, db, storage } from './lib/firebase.js'
-import { sendSmsOtp, verifySmsOtp, extract10DigitPhone } from './lib/smsGateway.js'
+import { sendSmsOtp, verifySmsOtp, sendEmailOtp, verifyEmailOtp, extract10DigitPhone } from './lib/smsGateway.js'
 import { onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, signOut, RecaptchaVerifier, signInWithPhoneNumber, sendEmailVerification, sendPasswordResetEmail } from 'firebase/auth'
 import { doc, onSnapshot, query, collection, where, setDoc, addDoc, updateDoc, serverTimestamp, writeBatch, increment, getDoc } from 'firebase/firestore'
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
@@ -109,6 +109,7 @@ export default function App() {
   
   // Auth Form state
   const [method, setMethod] = useState('phone')
+  const [usePartnerEmailPassword, setUsePartnerEmailPassword] = useState(false)
   const [email, setEmail] = useState('')
   const [partnerOtpEmail, setPartnerOtpEmail] = useState('')
   const [otp, setOtp] = useState('')
@@ -402,10 +403,9 @@ export default function App() {
     setDevOtpHint('')
     setOtpBusy(true)
     try {
-      const res = await sendSmsOtp(phone, 'FreshTokry Partner', partnerOtpEmail)
+      const res = await sendSmsOtp(phone, 'FreshTokry Partner')
       setOtpSent(true)
-      const via = [res.smsSent ? res.phone : '', res.emailSent && partnerOtpEmail ? partnerOtpEmail : ''].filter(Boolean).join(' & ')
-      setMsg(`OTP ${via || res.phone} par bhej diya gaya hai!`)
+      setMsg(`OTP ${res.phone} par bhej diya gaya hai!`)
       if (res.devOtp) setDevOtpHint(res.devOtp)
     } catch (err) {
       setError(err.message)
@@ -445,6 +445,63 @@ export default function App() {
           email: otpEmail,
           role: 'delivery_partner',
           authMethod: 'sms-otp',
+          lastLogin: serverTimestamp()
+        }, { merge: true })
+      }
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setOtpBusy(false)
+    }
+  }
+
+  async function handleSendEmailOtp(e) {
+    e.preventDefault()
+    setError(null)
+    setMsg(null)
+    setDevOtpHint('')
+    setOtpBusy(true)
+    try {
+      const res = await sendEmailOtp(partnerOtpEmail, 'FreshTokry Partner')
+      setOtpSent(true)
+      setMsg(`OTP ${res.email || partnerOtpEmail.trim()} par bhej diya gaya hai!`)
+      if (res.devOtp) setDevOtpHint(res.devOtp)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setOtpBusy(false)
+    }
+  }
+
+  async function handleVerifyEmailOtp(e) {
+    e.preventDefault()
+    setError(null)
+    setMsg(null)
+    setOtpBusy(true)
+    try {
+      await verifyEmailOtp(partnerOtpEmail, otp)
+      const cleanEmail = partnerOtpEmail.trim().toLowerCase()
+      const otpPass = `FT_PARTNER_EMAIL_OTP_#${cleanEmail}_2026!`
+      let credUser = null
+      try {
+        const cred = await signInWithEmailAndPassword(auth, cleanEmail, otpPass)
+        credUser = cred.user
+      } catch (authErr) {
+        if (authErr.code === 'auth/user-not-found' || authErr.code === 'auth/invalid-credential') {
+          const cred = await createUserWithEmailAndPassword(auth, cleanEmail, otpPass)
+          credUser = cred.user
+          try {
+            await updateProfile(credUser, { displayName: `${name || cleanEmail.split('@')[0] || 'FreshTokry Partner'}|delivery_partner` })
+          } catch (_) {}
+        } else {
+          throw authErr
+        }
+      }
+      if (credUser) {
+        await setDoc(doc(db, 'users', credUser.uid), {
+          email: cleanEmail,
+          role: 'delivery_partner',
+          authMethod: 'email-otp',
           lastLogin: serverTimestamp()
         }, { merge: true })
       }
@@ -1058,17 +1115,17 @@ export default function App() {
           <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl mb-4">
             <button
               type="button"
-              onClick={() => { setMethod('phone'); setError(null); setMsg(null); }}
+              onClick={() => { setMethod('phone'); setOtpSent(false); setOtp(''); setDevOtpHint(''); setError(null); setMsg(null); }}
               className={`py-2 text-xs font-bold rounded-lg transition-all ${method === 'phone' ? 'bg-mango text-forest shadow-sm' : 'text-ink/70 hover:text-ink'}`}
             >
               📱 Mobile OTP
             </button>
             <button
               type="button"
-              onClick={() => { setMethod('email'); setError(null); setMsg(null); }}
+              onClick={() => { setMethod('email'); setUsePartnerEmailPassword(false); setOtpSent(false); setOtp(''); setDevOtpHint(''); setError(null); setMsg(null); }}
               className={`py-2 text-xs font-bold rounded-lg transition-all ${method === 'email' ? 'bg-mango text-forest shadow-sm' : 'text-ink/70 hover:text-ink'}`}
             >
-              📧 Email Login
+              📧 Email OTP
             </button>
           </div>
 
@@ -1083,24 +1140,13 @@ export default function App() {
           {method === 'phone' ? (
             !otpSent ? (
               <form onSubmit={handleSendOtp}>
-                <div className="mb-3">
+                <div className="mb-4">
                   <label className="text-xs font-bold text-ink/70 block mb-1">Partner Mobile Number</label>
                   <input
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 9876543210"
-                    className="w-full border border-ink/20 rounded-lg p-2.5 text-sm outline-none focus:border-forest"
-                    required
-                  />
-                </div>
-                <div className="mb-4">
-                  <label className="text-xs font-bold text-ink/70 block mb-1">Partner Email *</label>
-                  <input
-                    type="email"
-                    value={partnerOtpEmail}
-                    onChange={(e) => setPartnerOtpEmail(e.target.value)}
-                    placeholder="partner@gmail.com"
                     className="w-full border border-ink/20 rounded-lg p-2.5 text-sm outline-none focus:border-forest"
                     required
                   />
@@ -1143,6 +1189,76 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleSendOtp}
+                  disabled={otpBusy}
+                  className="w-full text-xs text-forest font-bold hover:underline py-1.5"
+                >
+                  Resend OTP
+                </button>
+              </form>
+            )
+          ) : !usePartnerEmailPassword ? (
+            !otpSent ? (
+              <>
+                <form onSubmit={handleSendEmailOtp}>
+                  <div className="mb-4">
+                    <label className="text-xs font-bold text-ink/70 block mb-1">Partner Email *</label>
+                    <input
+                      type="email"
+                      value={partnerOtpEmail}
+                      onChange={(e) => setPartnerOtpEmail(e.target.value)}
+                      placeholder="partner@gmail.com"
+                      className="w-full border border-ink/20 rounded-lg p-2.5 text-sm outline-none focus:border-forest"
+                      required
+                    />
+                  </div>
+                  <button
+                    disabled={otpBusy}
+                    className="w-full bg-mango text-forest font-bold rounded-xl py-3 text-sm mb-2 hover:opacity-90 shadow-sm disabled:opacity-60"
+                  >
+                    {otpBusy ? 'Sending OTP...' : 'Send OTP 📧'}
+                  </button>
+                </form>
+                <div className="mt-3 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setUsePartnerEmailPassword(true)}
+                    className="text-xs text-forest font-semibold hover:underline"
+                  >
+                    Use Email & Password instead
+                  </button>
+                </div>
+              </>
+            ) : (
+              <form onSubmit={handleVerifyEmailOtp}>
+                <p className="text-xs text-ink/70 mb-2">
+                  OTP sent to <strong>{partnerOtpEmail}</strong>{' '}
+                  <button
+                    type="button"
+                    onClick={() => { setOtpSent(false); setOtp(''); setDevOtpHint(''); }}
+                    className="text-forest font-bold underline ml-1"
+                  >
+                    Change
+                  </button>
+                </p>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value)}
+                  placeholder="Enter 6-digit OTP"
+                  maxLength={6}
+                  className="w-full border border-ink/20 rounded-lg p-3 text-center tracking-widest font-mono text-base mb-4 outline-none focus:border-forest"
+                  required
+                />
+                <button
+                  disabled={otpBusy}
+                  className="w-full bg-mango text-forest font-bold rounded-xl py-3 text-sm mb-2 hover:opacity-90 shadow-sm disabled:opacity-60"
+                >
+                  {otpBusy ? 'Verifying...' : 'Verify & Log in ➔'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSendEmailOtp}
                   disabled={otpBusy}
                   className="w-full text-xs text-forest font-bold hover:underline py-1.5"
                 >
@@ -1200,6 +1316,13 @@ export default function App() {
                 className="w-full text-xs text-forest font-bold underline mt-4 text-center block"
               >
                 {mode === 'login' ? 'New partner? Create an account' : 'Already have an account? Log in'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setUsePartnerEmailPassword(false)}
+                className="w-full text-xs text-ink/60 hover:text-forest font-semibold hover:underline mt-2 text-center block"
+              >
+                ← Back to Email OTP
               </button>
             </>
           )}

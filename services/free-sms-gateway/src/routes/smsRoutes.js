@@ -103,15 +103,16 @@ router.post('/sms/bulk', apiKeyAuth, async (req, res) => {
 router.post('/otp/send', apiKeyAuth, async (req, res) => {
   try {
     const phone = normalizePhone(req.body.phone);
-    const email = String(req.body.email || '').trim();
+    const email = String(req.body.email || '').trim().toLowerCase();
     const appName = String(req.body.appName || 'FreshTokry').trim();
     const providerOverride = req.body.provider;
+    const otpKey = phone || email;
 
-    if (!phone) {
-      return res.status(400).json({ success: false, error: '"phone" is required.' });
+    if (!otpKey) {
+      return res.status(400).json({ success: false, error: '"phone" or "email" is required.' });
     }
 
-    const { code, expiresAt } = generateOtp(phone);
+    const { code, expiresAt } = generateOtp(otpKey);
     const message = `${appName}: Your verification code is ${code}. Valid for 5 minutes.`;
 
     const withTimeout = (promise, ms, label) =>
@@ -121,7 +122,9 @@ router.post('/otp/send', apiKeyAuth, async (req, res) => {
       ]);
 
     const { name, provider } = getProvider(providerOverride);
-    const smsPromise = withTimeout(provider.send({ to: phone, message }), 15000, 'SMS Gateway');
+    const smsPromise = phone
+      ? withTimeout(provider.send({ to: phone, message }), 15000, 'SMS Gateway')
+      : Promise.resolve({ success: false, skipped: true });
     const emailPromise = email
       ? withTimeout(sendOtpEmail({ to: email, code, appName, phone }), 10000, 'Email SMTP')
       : Promise.resolve({ sent: false, reason: 'No email provided' });
@@ -132,10 +135,10 @@ router.post('/otp/send', apiKeyAuth, async (req, res) => {
     let smsError = null;
     if (smsSettled.status === 'fulfilled') {
       smsResult = smsSettled.value;
-      recordLog({ type: 'OTP', to: phone, email: email || undefined, message, ...smsResult });
+      if (phone) recordLog({ type: 'OTP', to: phone, email: email || undefined, message, ...smsResult });
     } else {
       smsError = smsSettled.reason?.message || 'SMS failed';
-      recordLog({ type: 'OTP_SMS_FAIL', to: phone, email: email || undefined, error: smsError });
+      if (phone) recordLog({ type: 'OTP_SMS_FAIL', to: phone, email: email || undefined, error: smsError });
     }
 
     let emailResult = { sent: false };
@@ -174,21 +177,23 @@ router.post('/otp/send', apiKeyAuth, async (req, res) => {
 
 router.post('/otp/verify', apiKeyAuth, (req, res) => {
   const phone = normalizePhone(req.body.phone);
+  const email = String(req.body.email || '').trim().toLowerCase();
   const code = String(req.body.code || '').trim();
+  const otpKey = phone || email;
 
-  if (!phone || !code) {
+  if (!otpKey || !code) {
     return res.status(400).json({
       success: false,
-      error: 'Both "phone" and "code" are required.',
+      error: 'Both ("phone" or "email") and "code" are required.',
     });
   }
 
-  const verification = verifyOtp(phone, code);
+  const verification = verifyOtp(otpKey, code);
   if (!verification.valid) {
     return res.status(400).json({ success: false, error: verification.reason });
   }
 
-  return res.json({ success: true, verified: true, phone });
+  return res.json({ success: true, verified: true, phone: phone || undefined, email: email || undefined });
 });
 
 router.get('/sms/logs', apiKeyAuth, (_req, res) => {
