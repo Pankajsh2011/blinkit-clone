@@ -90,6 +90,7 @@ export default function Checkout() {
   const [geoStatus, setGeoStatus] = useState('')
   const [walletBalance, setWalletBalance] = useState(0)
   const [copiedUpi, setCopiedUpi] = useState(false)
+  const [showUpiHelp, setShowUpiHelp] = useState(false)
 
   // Load category tax slabs
   useEffect(() => {
@@ -956,41 +957,55 @@ export default function Checkout() {
                 ⚡ Open Any Other UPI App (CRED, BHIM, Axis, iMobile)
               </a>
             </div>
-
-            {/* Helpful Notice about Google Pay self-transfer / Add bank account */}
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-left space-y-1">
-              <p className="font-bold text-amber-900 text-xs flex items-center gap-1.5">
-                <span>💡</span> Google Pay 'Add bank account' Tip:
-              </p>
-              <p className="text-[11px] text-amber-800 leading-relaxed">
-                Agar Google Pay me <em>'Add bank account'</em> ya <em>'Could not load banking name'</em> aaye, to iska matlab hai ki aapke usi phone/number par ye merchant UPI ID link hai. Kripya <strong>PhonePe</strong> ya <strong>Paytm</strong> button se pay karein ya upar diye gaye <strong>QR Code ko scan</strong> karke payment complete karein.
-              </p>
-            </div>
           </div>
 
           {error && <p className="text-red-600 text-sm bg-red-50 p-2.5 rounded-lg border border-red-200">{error}</p>}
 
-          {/* Bank Limit Solution: chhota amount + dusri UPI ID + dusra bank */}
-          <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-left space-y-2">
-            <p className="font-bold text-red-800 text-sm">⚠ "Bank limit exceeded" / "Retry with a smaller amount" aa raha hai?</p>
-            <p className="text-[11px] text-red-800 leading-relaxed">Ye aapke bank ki UPI limit hai (daily ya naye payee ke liye chhoti limit) — payment fail hua hai, paisa kata nahi hai. Neeche diye gaye tareeke try karo:</p>
-            <div className="space-y-1.5 pt-1">
-              <button type="button" onClick={() => setSplitPart(splitPart === 1 ? 2 : 1)} className="w-full bg-red-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs">
-                💳 Amount 2 hisso me pay karo: ₹{splitFirstAmt.toFixed(0)} + ₹{splitSecondAmt.toFixed(0)}
-              </button>
-              {splitPart > 0 && (
-                <a href={getUpiDetails(storeUpiId, storeMerchantName, splitPart === 2 ? splitSecondAmt : splitFirstAmt, pendingOrder.id + '-P' + splitPart).universal} className="w-full bg-white border border-red-300 text-red-700 font-bold py-2.5 px-3 rounded-xl text-xs text-center block">
-                  📱 Hissa {splitPart} pay karo — ₹{(splitPart === 2 ? splitSecondAmt : splitFirstAmt).toFixed(0)} (UPI App khulega)
-                </a>
-              )}
-              {upiIdList.length > 1 && (
-                <button type="button" onClick={rotateUpiId} className="w-full bg-white border border-red-300 text-red-700 font-bold py-2.5 px-3 rounded-xl text-xs">
-                  🔄 Dusri UPI ID par try karo (abhi: {storeUpiId})
-                </button>
-              )}
-              <p className="text-[11px] text-red-800">Ya <strong>dusre bank account</strong> wale UPI app (PhonePe/GPay/Paytm) se try karo, ya neeche <strong>Cash on Delivery</strong> chun lo — order rukega nahi.</p>
-            </div>
+          {/* Collapsible Payment Troubleshooting Help (hidden by default for clean checkout UI) */}
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => setShowUpiHelp((prev) => !prev)}
+              className="text-xs font-semibold text-ink/60 hover:text-forest underline underline-offset-2"
+            >
+              {showUpiHelp || splitPart > 0 ? 'Hide payment help ▲' : 'Having a payment issue? (Bank limit / GPay tip) ▼'}
+            </button>
           </div>
+
+          {(showUpiHelp || splitPart > 0) && (
+            <div className="bg-slate-50 border border-ink/10 rounded-2xl p-4 text-left space-y-3">
+              <div className="space-y-1">
+                <p className="font-bold text-ink text-xs flex items-center gap-1.5">
+                  <span>💡</span> Google Pay &apos;Add bank account&apos; Tip
+                </p>
+                <p className="text-[11px] text-ink/70 leading-relaxed">
+                  Agar Google Pay me <em>&apos;Add bank account&apos;</em> ya <em>&apos;Could not load banking name&apos;</em> aaye, to PhonePe ya Paytm se pay karein ya upar diya QR Code scan karein.
+                </p>
+              </div>
+
+              <div className="border-t border-ink/10 pt-3 space-y-2">
+                <p className="font-bold text-ink text-xs">⚠ &quot;Bank limit exceeded&quot; / &quot;Retry with a smaller amount&quot;?</p>
+                <p className="text-[11px] text-ink/70 leading-relaxed">
+                  Agar bank ki daily UPI limit aa rahi hai, to aap amount 2 hisso me pay kar sakte hain ya dusri UPI ID / COD try kar sakte hain:
+                </p>
+                <div className="space-y-1.5">
+                  <button type="button" onClick={() => setSplitPart(splitPart === 1 ? 2 : 1)} className="w-full bg-forest text-cream font-bold py-2.5 px-3 rounded-xl text-xs hover:opacity-90">
+                    💳 Amount 2 hisso me pay karo: ₹{splitFirstAmt.toFixed(0)} + ₹{splitSecondAmt.toFixed(0)}
+                  </button>
+                  {splitPart > 0 && (
+                    <a href={getUpiDetails(storeUpiId, storeMerchantName, splitPart === 2 ? splitSecondAmt : splitFirstAmt, pendingOrder.id + '-P' + splitPart).universal} className="w-full bg-white border border-forest/30 text-forest font-bold py-2.5 px-3 rounded-xl text-xs text-center block">
+                      📱 Hissa {splitPart} pay karo — ₹{(splitPart === 2 ? splitSecondAmt : splitFirstAmt).toFixed(0)} (UPI App khulega)
+                    </a>
+                  )}
+                  {upiIdList.length > 1 && (
+                    <button type="button" onClick={rotateUpiId} className="w-full bg-white border border-ink/15 text-ink font-bold py-2.5 px-3 rounded-xl text-xs">
+                      🔄 Dusri UPI ID par try karo (abhi: {storeUpiId})
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Action Buttons: Confirm Paid or Switch to COD */}
           <div className="space-y-2 pt-2">
