@@ -7,6 +7,7 @@ export default function Home() {
   const [categories, setCategories] = useState([])
   const [activeCategory, setActiveCategory] = useState(null)
   const [products, setProducts] = useState([])
+  const [loadingProducts, setLoadingProducts] = useState(true)
   const [search, setSearch] = useState('')
   const [error, setError] = useState(null)
   const [storeSettings, setStoreSettings] = useState(null)
@@ -25,7 +26,15 @@ export default function Home() {
   const partnerIosUrl = storeSettings?.partnerIosUrl || 'https://github.com/Pankajsh2011/blinkit-clone/releases/latest/download/FreshTokry-Partner.ipa'
 
   useEffect(() => {
-    getCategories().then(setCategories).catch((e) => setError(e.message))
+    getCategories().then((cats) => {
+      const seen = new Set()
+      setCategories((cats || []).filter((c) => {
+        const key = (c.name || '').trim().toLowerCase()
+        if (!key || seen.has(key)) return false
+        seen.add(key)
+        return true
+      }))
+    }).catch((e) => setError(e.message))
     getStoreSettings().then(setStoreSettings).catch(() => {})
     const updateNearestFromCoords = (lat, lng) => {
       getNearestStore(lat, lng)
@@ -51,8 +60,18 @@ export default function Home() {
   }, [])
 
   useEffect(() => {
-    getProducts(activeCategory, search, activeStoreId, storesRanked).then(setProducts).catch((e) => setError(e.message))
-  }, [activeCategory, search, activeStoreId, storesRanked])
+    let cancelled = false
+    setLoadingProducts(true)
+    getProducts(activeCategory, '', activeStoreId, storesRanked)
+      .then((list) => { if (!cancelled) setProducts(list) })
+      .catch((e) => { if (!cancelled) setError(e.message) })
+      .finally(() => { if (!cancelled) setLoadingProducts(false) })
+    return () => { cancelled = true }
+  }, [activeCategory, activeStoreId, storesRanked])
+
+  const visibleProducts = search.trim()
+    ? products.filter((p) => (p.name || '').toLowerCase().includes(search.trim().toLowerCase()))
+    : products
 
   function openProductDetails(p) {
     setSelectedProduct(p)
@@ -105,7 +124,7 @@ export default function Home() {
       {!activeCategory && !search && (
         <div className="mb-8">
           <h2 className="font-bold text-xl mb-4 text-ink">Shop by Category</h2>
-          <div className="flex overflow-x-auto gap-4 pb-4 hide-scrollbar -mx-4 px-4 snap-x">
+          <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-3">
             {categories.map((c) => {
               const n = c.name.toLowerCase()
               let emoji = '🛍️'
@@ -127,9 +146,9 @@ export default function Home() {
                 <button
                   key={c.id}
                   onClick={() => setActiveCategory(c.id)}
-                  className="flex flex-col items-center group flex-shrink-0 w-20 snap-start"
+                  className="flex flex-col items-center group w-full"
                 >
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 mb-2 bg-slate-50 group-hover:bg-slate-100 rounded-2xl flex items-center justify-center text-3xl sm:text-4xl transition-colors shadow-sm">
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 mb-1.5 bg-slate-50 group-hover:bg-slate-100 rounded-2xl flex items-center justify-center text-3xl sm:text-4xl transition-colors shadow-sm">
                     {emoji}
                   </div>
                   <span className="text-[10px] sm:text-xs font-semibold text-center text-ink/80 leading-tight line-clamp-2 px-1">
@@ -156,7 +175,7 @@ export default function Home() {
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-        {products.map((p) => (
+        {visibleProducts.map((p) => (
           <ProductCard
             key={p.id}
             product={p}
@@ -164,7 +183,10 @@ export default function Home() {
             onClick={() => openProductDetails(p)}
           />
         ))}
-        {products.length === 0 && !error && (
+        {loadingProducts && visibleProducts.length === 0 && !error && (
+          <p className="col-span-full text-center text-ink/50 text-sm py-10">Loading fresh products...</p>
+        )}
+        {!loadingProducts && visibleProducts.length === 0 && !error && (
           <p className="col-span-full text-center text-ink/50 text-sm py-10">No products found.</p>
         )}
       </div>
