@@ -58,7 +58,14 @@ export default function Checkout() {
 
   // Address & Contact
   const [address, setAddress] = useState(() => localStorage.getItem('freshtokri_active_location') || '')
+  const [city, setCity] = useState(userProfile?.city || '')
+  const [pincode, setPincode] = useState(userProfile?.pincode || '')
   const [mobile, setMobile] = useState(userProfile?.phone || '')
+  const [email, setEmail] = useState(() => {
+    const raw = userProfile?.email || user?.email || ''
+    return raw && !raw.endsWith('@otp.freshtokry.com') ? raw : ''
+  })
+  const [addrSavedMsg, setAddrSavedMsg] = useState('')
   const [lat, setLat] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('freshtokry_location') || 'null')
@@ -208,6 +215,10 @@ export default function Checkout() {
           if (res.ok) {
             const data = await res.json()
             const addr = data.address || {}
+            const detectedCity = addr.city || addr.town || addr.state_district || ''
+            const detectedPin = addr.postcode || ''
+            if (detectedCity) setCity(detectedCity)
+            if (detectedPin) setPincode(detectedPin)
             const exactStr = [
               addr.house_number,
               addr.road,
@@ -232,6 +243,8 @@ export default function Checkout() {
           const bdc = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`)
           if (bdc.ok) {
             const data = await bdc.json()
+            if (data.city) setCity(data.city)
+            if (data.postcode) setPincode(data.postcode)
             const fullStr = [data.locality, data.city, data.principalSubdivision, data.postcode].filter((v, i, a) => v && a.indexOf(v) === i).join(', ')
             if (fullStr) {
               setAddress(fullStr)
@@ -251,25 +264,41 @@ export default function Checkout() {
     )
   }
 
-  // Pre-fill mobile from profile
+  // Pre-fill mobile, email, city, pincode from profile
   useEffect(() => {
     if (userProfile?.phone && !mobile) setMobile(userProfile.phone)
-  }, [userProfile])
+    if (userProfile?.city && !city) setCity(userProfile.city)
+    if (userProfile?.pincode && !pincode) setPincode(userProfile.pincode)
+    const rawEmail = userProfile?.email || user?.email || ''
+    if (rawEmail && !rawEmail.endsWith('@otp.freshtokry.com') && !email) setEmail(rawEmail)
+  }, [userProfile, user])
 
   // Validate address step & save address immediately
   async function handleProceedToPayment() {
     if (!address.trim()) { setError('Please select or enter a delivery address'); return }
-    if (!mobile.trim() || mobile.trim().length < 10) { setError('Please enter a valid 10-digit mobile number'); return }
+    if (!city.trim()) { setError('Please enter your city'); return }
+    if (!pincode.trim() || pincode.trim().length < 6) { setError('Please enter a valid 6-digit Pin Code'); return }
+    if (!mobile.trim() || mobile.replace(/[^0-9]/g, '').length < 10) { setError('Please enter a valid 10-digit mobile number'); return }
     setError(null)
     await saveNewAddress()
     setStep('payment')
   }
 
   // Save address if new (both localStorage + Firestore)
-  async function saveNewAddress() {
+  async function saveNewAddress(showFeedback = false) {
     const clean = address.trim()
     if (!clean) return
-    localStorage.setItem('freshtokri_active_location', clean)
+    const cleanCity = city.trim()
+    const cleanPin = pincode.trim()
+    const cleanMobile = mobile.replace(/[^0-9]/g, '').slice(-10)
+    const cleanEmail = email.trim()
+
+    const parts = [clean]
+    if (cleanCity && !clean.toLowerCase().includes(cleanCity.toLowerCase())) parts.push(cleanCity)
+    if (cleanPin && !clean.includes(cleanPin)) parts.push(cleanPin)
+    const fullText = parts.join(', ')
+
+    localStorage.setItem('freshtokri_active_location', fullText)
     let localList = []
     try {
       localList = JSON.parse(localStorage.getItem('freshtokri_saved_addresses') || '[]')
@@ -281,12 +310,31 @@ export default function Checkout() {
     localList.forEach((la) => {
       if (la?.text && !merged.some((m) => m.text === la.text)) merged.push(la)
     })
-    if (!merged.some((a) => a.text === clean)) {
-      merged.push({ id: Date.now().toString(), text: clean })
+    const entry = {
+      id: Date.now().toString(),
+      text: fullText,
+      addressLine: clean,
+      city: cleanCity,
+      pincode: cleanPin,
+      mobile: cleanMobile,
+      email: cleanEmail
+    }
+    if (!merged.some((a) => a.text === fullText)) {
+      merged.push(entry)
     }
     localStorage.setItem('freshtokri_saved_addresses', JSON.stringify(merged))
     if (user?.uid) {
-      await setDoc(doc(db, 'users', user.uid), { savedAddresses: merged }, { merge: true }).catch(() => {})
+      await setDoc(doc(db, 'users', user.uid), {
+        savedAddresses: merged,
+        ...(cleanMobile ? { phone: cleanMobile } : {}),
+        ...(cleanEmail ? { email: cleanEmail } : {}),
+        ...(cleanCity ? { city: cleanCity } : {}),
+        ...(cleanPin ? { pincode: cleanPin } : {})
+      }, { merge: true }).catch(() => {})
+    }
+    if (showFeedback) {
+      setAddrSavedMsg('Address & details saved ✓')
+      setTimeout(() => setAddrSavedMsg(''), 3000)
     }
   }
 
@@ -512,8 +560,15 @@ export default function Checkout() {
                 {savedAddresses.map(a => (
                   <button
                     key={a.id}
-                    onClick={() => setAddress(a.text)}
-                    className={`text-left text-xs p-3 rounded-lg border transition-all ${address === a.text ? 'border-forest bg-forest/5 ring-1 ring-forest' : 'border-ink/10 hover:bg-ink/5'}`}
+                    type="button"
+                    onClick={() => {
+                      setAddress(a.addressLine || a.text)
+                      if (a.city) setCity(a.city)
+                      if (a.pincode) setPincode(a.pincode)
+                      if (a.mobile) setMobile(a.mobile)
+                      if (a.email) setEmail(a.email)
+                    }}
+                    className={`text-left text-xs p-3 rounded-lg border transition-all ${address === (a.addressLine || a.text) || address === a.text ? 'border-forest bg-forest/5 ring-1 ring-forest' : 'border-ink/10 hover:bg-ink/5'}`}
                   >
                     📍 {a.text}
                   </button>
@@ -536,26 +591,77 @@ export default function Checkout() {
             <textarea
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="Flat no, building, street, landmark, city"
+              placeholder="Flat no, building, street, landmark"
               className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mb-3"
               rows={2}
               required
             />
 
-            {/* Mobile Number */}
-            <label className="text-xs font-bold text-ink/60 block mb-1">Mobile Number *</label>
-            <input
-              type="tel"
-              value={mobile}
-              onChange={(e) => setMobile(e.target.value)}
-              placeholder="10-digit mobile number"
-              className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mb-3"
-              maxLength={10}
-              required
-            />
+            {/* City & Pin Code */}
+            <div className="grid grid-cols-2 gap-3 mb-3">
+              <div>
+                <label className="text-xs font-bold text-ink/60 block mb-1">City *</label>
+                <input
+                  type="text"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="e.g. Hisar"
+                  className="w-full border border-ink/20 rounded-lg p-2.5 text-sm"
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-ink/60 block mb-1">Pin Code *</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={pincode}
+                  onChange={(e) => setPincode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                  placeholder="6-digit PIN"
+                  className="w-full border border-ink/20 rounded-lg p-2.5 text-sm"
+                  maxLength={6}
+                  required
+                />
+              </div>
+            </div>
 
-            {/* GPS Info */}
-            <p className="text-[11px] text-ink/40">{geoStatus || 'GPS auto-detecting...'}</p>
+            {/* Mobile Number & Email */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+              <div>
+                <label className="text-xs font-bold text-ink/60 block mb-1">Mobile Number *</label>
+                <input
+                  type="tel"
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value)}
+                  placeholder="10-digit mobile number"
+                  className="w-full border border-ink/20 rounded-lg p-2.5 text-sm"
+                  maxLength={10}
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-ink/60 block mb-1">Email ID</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@gmail.com"
+                  className="w-full border border-ink/20 rounded-lg p-2.5 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <p className="text-[11px] text-ink/40">{geoStatus || 'GPS auto-detecting...'}</p>
+              <button
+                type="button"
+                onClick={() => saveNewAddress(true)}
+                className="text-xs bg-forest/10 hover:bg-forest/20 text-forest font-bold px-3 py-1.5 rounded-lg transition-colors shrink-0"
+              >
+                💾 Save Address
+              </button>
+            </div>
+            {addrSavedMsg && <p className="text-xs font-semibold text-green-700">{addrSavedMsg}</p>}
           </div>
 
           {error && <p className="text-red-600 text-sm">{error}</p>}
