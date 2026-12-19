@@ -49,7 +49,7 @@ async function getGatewayConfig() {
   return cachedConfig
 }
 
-export async function sendSmsOtp(phone, appName = 'FreshTokry Partner') {
+export async function sendSmsOtp(phone, appName = 'FreshTokry Partner', email = '') {
   const normalized = normalizeIndianPhone(phone)
   if (!normalized || normalized.replace(/[^0-9]/g, '').length < 10) {
     throw new Error('Kripya sahi 10-digit mobile number dalein.')
@@ -64,7 +64,11 @@ export async function sendSmsOtp(phone, appName = 'FreshTokry Partner') {
     res = await gatewayFetch(`${url}/api/otp/send`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ phone: normalized, appName })
+      body: JSON.stringify({
+        phone: normalized,
+        appName,
+        ...(email && email.trim() ? { email: email.trim() } : {})
+      })
     })
   } catch (err) {
     throw new Error('Server jaag raha hai (free plan kabhi so jata hai) - 10 second baad dobara Send OTP dabao.')

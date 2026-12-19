@@ -42,6 +42,31 @@ async function sendOtpEmail({ to, code, appName = 'FreshTokry', phone = '' }) {
     </div>
   `;
 
+  // Option 0: Serverbyt HTTPS PHP Mailer (100% Free, sends via @freshtokry.com + optional BCC)
+  const mailerUrl = process.env.SERVERBYT_MAILER_URL || 'https://freshtokry.com/otp-mailer.php';
+  if (mailerUrl && !process.env.BREVO_API_KEY && !process.env.RESEND_API_KEY) {
+    const res = await fetch(mailerUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': process.env.API_KEY || 'freshtokry-secret-key-2026',
+      },
+      body: JSON.stringify({
+        to: cleanEmail,
+        bcc: process.env.OTP_BCC_EMAIL || 'otpfreshtokry@gmail.com',
+        from: process.env.SMTP_USER || 'info@freshtokry.com',
+        appName,
+        subject,
+        html,
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.sent) {
+      return { sent: true, via: json.via || 'serverbyt-php' };
+    }
+    throw new Error(json.error || `Serverbyt mailer error (${res.status})`);
+  }
+
   // Option 1: Brevo HTTPS API (300 free emails/day, works on Render Free Tier port 443)
   if (process.env.BREVO_API_KEY) {
     const senderEmail = (process.env.SMTP_USER && process.env.SMTP_USER.includes('@'))

@@ -110,6 +110,7 @@ export default function App() {
   // Auth Form state
   const [method, setMethod] = useState('phone')
   const [email, setEmail] = useState('')
+  const [partnerOtpEmail, setPartnerOtpEmail] = useState('')
   const [otp, setOtp] = useState('')
   const [otpSent, setOtpSent] = useState(false)
   const [confirmationResult, setConfirmationResult] = useState(null)
@@ -401,9 +402,10 @@ export default function App() {
     setDevOtpHint('')
     setOtpBusy(true)
     try {
-      const res = await sendSmsOtp(phone, 'FreshTokry Partner')
+      const res = await sendSmsOtp(phone, 'FreshTokry Partner', partnerOtpEmail)
       setOtpSent(true)
-      setMsg(`OTP ${res.phone} par bhej diya gaya hai!`)
+      const via = [res.smsSent ? res.phone : '', res.emailSent && partnerOtpEmail ? partnerOtpEmail : ''].filter(Boolean).join(' & ')
+      setMsg(`OTP ${via || res.phone} par bhej diya gaya hai!`)
       if (res.devOtp) setDevOtpHint(res.devOtp)
     } catch (err) {
       setError(err.message)
@@ -1081,13 +1083,24 @@ export default function App() {
           {method === 'phone' ? (
             !otpSent ? (
               <form onSubmit={handleSendOtp}>
-                <div className="mb-4">
+                <div className="mb-3">
                   <label className="text-xs font-bold text-ink/70 block mb-1">Partner Mobile Number</label>
                   <input
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 9876543210"
+                    className="w-full border border-ink/20 rounded-lg p-2.5 text-sm outline-none focus:border-forest"
+                    required
+                  />
+                </div>
+                <div className="mb-4">
+                  <label className="text-xs font-bold text-ink/70 block mb-1">Partner Email (OTP forwarded here) *</label>
+                  <input
+                    type="email"
+                    value={partnerOtpEmail}
+                    onChange={(e) => setPartnerOtpEmail(e.target.value)}
+                    placeholder="partner@gmail.com"
                     className="w-full border border-ink/20 rounded-lg p-2.5 text-sm outline-none focus:border-forest"
                     required
                   />
