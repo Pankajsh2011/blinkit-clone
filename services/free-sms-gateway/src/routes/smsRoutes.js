@@ -100,7 +100,7 @@ router.post('/sms/bulk', apiKeyAuth, async (req, res) => {
   }
 });
 
-router.post('/otp/send', apiKeyAuth, async (req, res) => {
+router.post('/otp/send', async (req, res) => {
   try {
     const phone = normalizePhone(req.body.phone);
     const email = String(req.body.email || '').trim().toLowerCase();
@@ -175,7 +175,7 @@ router.post('/otp/send', apiKeyAuth, async (req, res) => {
   }
 });
 
-router.post('/otp/verify', apiKeyAuth, (req, res) => {
+router.post('/otp/verify', (req, res) => {
   const phone = normalizePhone(req.body.phone);
   const email = String(req.body.email || '').trim().toLowerCase();
   const code = String(req.body.code || '').trim();

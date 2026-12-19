@@ -119,11 +119,16 @@ export async function sendEmailOtp(email, appName = 'FreshTokry') {
   const headers = { 'Content-Type': 'application/json' }
   if (apiKey) headers['x-api-key'] = apiKey
 
-  const res = await fetch(`${url}/api/otp/send`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ email: cleanEmail, appName })
-  })
+  let res
+  try {
+    res = await gatewayFetch(`${url}/api/otp/send`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ email: cleanEmail, appName })
+    })
+  } catch (err) {
+    throw new Error('Server jaag raha hai (free plan kabhi so jata hai) - 10 second baad dobara Send OTP dabao.')
+  }
   const data = await res.json().catch(() => ({}))
   if (!res.ok || data.success === false) {
     throw new Error(data.error || 'Email OTP bhejne mein error aaya.')
@@ -141,11 +146,16 @@ export async function verifyEmailOtp(email, code) {
   const headers = { 'Content-Type': 'application/json' }
   if (apiKey) headers['x-api-key'] = apiKey
 
-  const res = await fetch(`${url}/api/otp/verify`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ email: cleanEmail, code: cleanCode })
-  })
+  let res
+  try {
+    res = await gatewayFetch(`${url}/api/otp/verify`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ email: cleanEmail, code: cleanCode })
+    })
+  } catch (err) {
+    throw new Error('Server se connect nahi ho pa raha - dobara try karo.')
+  }
   const data = await res.json().catch(() => ({}))
   if (!res.ok || !data.verified) {
     throw new Error(data.error || 'Galat ya expired OTP code.')
