@@ -156,8 +156,9 @@ router.post('/otp/send', apiKeyAuth, async (req, res) => {
     }
 
     return res.json({
-      success: true,
       ...smsResult,
+      success: true,
+      smsSent: Boolean(smsResult.success),
       emailSent: Boolean(emailResult.sent),
       emailVia: emailResult.via || null,
       emailReason: emailResult.reason || emailError || null,
