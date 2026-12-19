@@ -1095,7 +1095,7 @@ export default function App() {
                   />
                 </div>
                 <div className="mb-4">
-                  <label className="text-xs font-bold text-ink/70 block mb-1">Partner Email (OTP forwarded here) *</label>
+                  <label className="text-xs font-bold text-ink/70 block mb-1">Partner Email *</label>
                   <input
                     type="email"
                     value={partnerOtpEmail}

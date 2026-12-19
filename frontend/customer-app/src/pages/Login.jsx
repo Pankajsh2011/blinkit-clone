@@ -174,7 +174,7 @@ export default function Login() {
               type="email"
               value={otpEmail}
               onChange={(e) => setOtpEmail(e.target.value)}
-              placeholder="Customer Email (OTP forwarded here) *"
+              placeholder="Enter Your Email *"
               className="w-full border border-ink/20 rounded-lg p-3 text-sm mb-3 outline-none focus:border-forest"
               required
             />
