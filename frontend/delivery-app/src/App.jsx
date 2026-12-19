@@ -481,14 +481,16 @@ export default function App() {
     try {
       await verifyEmailOtp(partnerOtpEmail, otp)
       const cleanEmail = partnerOtpEmail.trim().toLowerCase()
-      const otpPass = `FT_PARTNER_EMAIL_OTP_#${cleanEmail}_2026!`
+      const safeKey = cleanEmail.replace(/[^a-z0-9]/g, '_')
+      const authEmail = `partner_email_${safeKey}@otp.freshtokry.com`
+      const otpPass = `FT_PARTNER_EMAIL_OTP_#${safeKey}_2026!`
       let credUser = null
       try {
-        const cred = await signInWithEmailAndPassword(auth, cleanEmail, otpPass)
+        const cred = await signInWithEmailAndPassword(auth, authEmail, otpPass)
         credUser = cred.user
       } catch (authErr) {
         if (authErr.code === 'auth/user-not-found' || authErr.code === 'auth/invalid-credential') {
-          const cred = await createUserWithEmailAndPassword(auth, cleanEmail, otpPass)
+          const cred = await createUserWithEmailAndPassword(auth, authEmail, otpPass)
           credUser = cred.user
           try {
             await updateProfile(credUser, { displayName: `${name || cleanEmail.split('@')[0] || 'FreshTokry Partner'}|delivery_partner` })
