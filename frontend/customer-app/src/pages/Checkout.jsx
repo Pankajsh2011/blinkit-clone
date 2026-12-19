@@ -876,10 +876,34 @@ export default function Checkout() {
               
               <div className="inline-block p-2.5 bg-white border border-ink/15 rounded-2xl shadow-sm">
                 <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(upiLinks.universal)}`}
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(upiLinks.universal)}`}
                   alt="FreshTokry UPI QR Code"
                   className="w-48 h-48 mx-auto rounded-xl object-contain"
                 />
+              </div>
+
+              <div className="flex justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(upiLinks.universal)}`
+                      const resp = await fetch(qrUrl)
+                      const blob = await resp.blob()
+                      const url = URL.createObjectURL(blob)
+                      const a = document.createElement('a')
+                      a.href = url
+                      a.download = `FreshTokry-UPI-QR-${pendingOrder.id.slice(0, 6)}.png`
+                      a.click()
+                      URL.revokeObjectURL(url)
+                    } catch (_) {
+                      window.open(`https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(upiLinks.universal)}`, '_blank')
+                    }
+                  }}
+                  className="text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100"
+                >
+                  📥 Save QR (Gallery se Scan karein)
+                </button>
               </div>
 
               {/* Store UPI ID with 1-click copy */}
