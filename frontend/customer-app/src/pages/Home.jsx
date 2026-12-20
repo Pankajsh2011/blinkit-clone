@@ -3,6 +3,31 @@ import { getCategories, getProducts, getStoreSettings, getNearestStore } from '.
 import ProductCard from '../components/ProductCard.jsx'
 import { useCart } from '../context/CartContext.jsx'
 
+function getCategoryIconUrl(name) {
+  const n = String(name || '').toLowerCase()
+  if (n.includes('paan')) return '/categories/paan-corner.png'
+  if (n.includes('dairy') || n.includes('bread') || n.includes('egg') || n.includes('curd') || n.includes('paneer')) return '/categories/dairy-bread-eggs.png'
+  if (n.includes('fruit') || n.includes('veg') || n.includes('sabzi')) return '/categories/fruits-vegetables.png'
+  if (n.includes('cold') || n.includes('drink') || n.includes('juice') || n.includes('beverage') || n.includes('water')) return '/categories/cold-drinks-juices.png'
+  if (n.includes('snack') || n.includes('munch') || n.includes('chip') || n.includes('namkeen')) return '/categories/snacks-munchies.png'
+  if (n.includes('breakfast') || n.includes('instant') || n.includes('noodle') || n.includes('cereal')) return '/categories/breakfast-instant-food.png'
+  if (n.includes('sweet') || n.includes('choc') || n.includes('candy') || n.includes('ice cream') || n.includes('mithai')) return '/categories/sweet-tooth.png'
+  if (n.includes('bakery') || n.includes('biscuit') || n.includes('cookie') || n.includes('cake')) return '/categories/bakery-biscuits.png'
+  if (n.includes('tea') || n.includes('coffee') || n.includes('chai')) return '/categories/tea-coffee-milk.png'
+  if (n.includes('atta') || n.includes('rice') || n.includes('dal') || n.includes('grain') || n.includes('grocery')) return '/categories/atta-rice-dal.png'
+  if (n.includes('masala') || n.includes('oil') || n.includes('spice') || n.includes('ghee')) return '/categories/masala-oil-more.png'
+  if (n.includes('sauce') || n.includes('spread') || n.includes('jam') || n.includes('ketchup')) return '/categories/sauces-spreads.png'
+  if (n.includes('chicken') || n.includes('meat') || n.includes('fish') || n.includes('seafood')) return '/categories/chicken-meat-fish.png'
+  if (n.includes('organic') || n.includes('healthy') || n.includes('dry fruit')) return '/categories/organic-healthy-living.png'
+  if (n.includes('baby') || n.includes('diaper')) return '/categories/baby-care.png'
+  if (n.includes('pharma') || n.includes('medicine') || n.includes('wellness') || n.includes('health')) return '/categories/pharma-wellness.png'
+  if (n.includes('clean') || n.includes('wash') || n.includes('detergent')) return '/categories/cleaning-essentials.png'
+  if (n.includes('home') || n.includes('office') || n.includes('stationery')) return '/categories/home-office.png'
+  if (n.includes('personal') || n.includes('bath') || n.includes('soap') || n.includes('shampoo') || n.includes('care')) return '/categories/personal-care.png'
+  if (n.includes('pet') || n.includes('dog') || n.includes('cat')) return '/categories/pet-care.png'
+  return null
+}
+
 export default function Home() {
   const [categories, setCategories] = useState([])
   const [activeCategory, setActiveCategory] = useState(null)
@@ -124,32 +149,21 @@ export default function Home() {
       {!activeCategory && !search && (
         <div className="mb-8">
           <h2 className="font-bold text-xl mb-4 text-ink">Shop by Category</h2>
-          <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-3">
+          <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-3">
             {categories.map((c) => {
-              const n = c.name.toLowerCase()
-              let emoji = '🛍️'
-              if (n.includes('fruit') || n.includes('veg')) emoji = '🍎'
-              else if (n.includes('dairy') || n.includes('milk') || n.includes('egg')) emoji = '🥛'
-              else if (n.includes('snack') || n.includes('chip') || n.includes('munch')) emoji = '🥨'
-              else if (n.includes('sweet') || n.includes('candy') || n.includes('choc')) emoji = '🍫'
-              else if (n.includes('paan')) emoji = '🍃'
-              else if (n.includes('drink') || n.includes('juice') || n.includes('cold') || n.includes('water')) emoji = '🥤'
-              else if (n.includes('bakery') || n.includes('bread') || n.includes('biscuit')) emoji = '🥐'
-              else if (n.includes('meat') || n.includes('chicken') || n.includes('fish')) emoji = '🥩'
-              else if (n.includes('pet')) emoji = '🐕'
-              else if (n.includes('pharmacy') || n.includes('medicine') || n.includes('health')) emoji = '💊'
-              else if (n.includes('tea') || n.includes('coffee')) emoji = '☕'
-              else if (n.includes('atta') || n.includes('rice') || n.includes('dal') || n.includes('grocery')) emoji = '🌾'
-              else if (n.includes('personal') || n.includes('care') || n.includes('bath')) emoji = '🧴'
-              else if (n.includes('clean') || n.includes('wash')) emoji = '🧽'
+              const iconUrl = getCategoryIconUrl(c.name) || c.imageUrl || c.iconUrl
               return (
                 <button
                   key={c.id}
                   onClick={() => setActiveCategory(c.id)}
                   className="flex flex-col items-center group w-full"
                 >
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 mb-1.5 bg-slate-50 group-hover:bg-slate-100 rounded-2xl flex items-center justify-center text-3xl sm:text-4xl transition-colors shadow-sm">
-                    {emoji}
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 mb-1.5 bg-[#f4f6fb] group-hover:bg-slate-100 rounded-2xl flex items-center justify-center text-3xl sm:text-4xl transition-all shadow-sm overflow-hidden group-hover:scale-105">
+                    {iconUrl ? (
+                      <img src={iconUrl} alt={c.name} className="w-full h-full object-cover" loading="lazy" />
+                    ) : (
+                      '🛍️'
+                    )}
                   </div>
                   <span className="text-[10px] sm:text-xs font-semibold text-center text-ink/80 leading-tight line-clamp-2 px-1">
                     {c.name}
