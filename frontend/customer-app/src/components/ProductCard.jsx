@@ -80,10 +80,10 @@ export default function ProductCard({ product, onClick, defaultCuttingFee = 10 }
   }
 
   return (
-    <div className="bg-white rounded-xl2 border border-ink/10 p-3 flex flex-col gap-1.5 hover:shadow-md transition-shadow cursor-pointer relative" onClick={onClick}>
-      <div className="aspect-square bg-cream rounded-lg flex items-center justify-center overflow-hidden relative">
+    <div className="bg-white rounded-2xl border border-slate-200/80 p-3 flex flex-col gap-1.5 shadow-2xs hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer relative group" onClick={onClick}>
+      <div className="aspect-square bg-[#f8fafc] rounded-xl flex items-center justify-center overflow-hidden relative p-1.5">
         {imageUrl ? (
-          <img src={imageUrl} alt={product.name} className={`object-cover w-full h-full ${isOutOfStock ? 'opacity-45 grayscale' : ''}`} />
+          <img src={imageUrl} alt={product.name} className={`object-contain w-full h-full rounded-lg group-hover:scale-105 transition-transform duration-300 ${isOutOfStock ? 'opacity-45 grayscale' : ''}`} loading="lazy" />
         ) : (
           <span className={`text-3xl ${isOutOfStock ? 'opacity-45 grayscale' : ''}`}>🛒</span>
         )}
@@ -95,8 +95,14 @@ export default function ProductCard({ product, onClick, defaultCuttingFee = 10 }
         )}
 
         {discount > 0 && !isOutOfStock && (
-          <span className="absolute top-1.5 left-1.5 text-[9px] font-bold text-cream bg-forest px-2 py-0.5 rounded-full shadow-2xs">
+          <span className="absolute top-1.5 left-1.5 text-[9px] font-extrabold text-white bg-gradient-to-r from-orange-500 to-rose-500 px-2 py-0.5 rounded-full shadow-xs">
             {discount}% OFF
+          </span>
+        )}
+
+        {!isOutOfStock && (
+          <span className="absolute top-1.5 right-1.5 text-[9px] font-bold text-forest bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 rounded-full">
+            ⚡ Fast
           </span>
         )}
 
@@ -148,12 +154,12 @@ export default function ProductCard({ product, onClick, defaultCuttingFee = 10 }
         ) : !inCart ? (
           <button
             onClick={handleAddClick}
-            className="text-xs font-bold border border-forest text-forest rounded-lg px-3 py-1 hover:bg-forest hover:text-cream active:scale-95 transition-all shadow-2xs"
+            className="text-xs font-extrabold border border-forest/80 bg-emerald-50/70 text-forest rounded-full px-3.5 py-1 hover:bg-forest hover:text-cream active:scale-95 transition-all shadow-2xs"
           >
-            ADD
+            + ADD
           </button>
         ) : (
-          <div className="flex items-center gap-1.5 bg-forest text-cream rounded-lg px-2 py-1 shadow-2xs">
+          <div className="flex items-center gap-1.5 bg-forest text-cream rounded-full px-2.5 py-1 shadow-xs">
             <button 
               onClick={() => decrementItem(product, currentOption.unit)} 
               className="w-5 font-bold hover:opacity-80 active:scale-90"

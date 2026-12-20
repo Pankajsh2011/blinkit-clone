@@ -4,6 +4,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import { CartProvider } from './context/CartContext.jsx'
 import { AuthProvider, useAuth } from './context/AuthContext.jsx'
 import NavBar from './components/NavBar.jsx'
+import BottomNav from './components/BottomNav.jsx'
 import Home from './pages/Home.jsx'
 import Cart from './pages/Cart.jsx'
 import Checkout from './pages/Checkout.jsx'
@@ -22,25 +23,25 @@ function ProtectedRoute({ children }) {
 }
 
 export default function App() {
-  React.useEffect(()=>initTheme(),[])
+  React.useEffect(() => initTheme(), [])
   React.useEffect(() => {
     // Intercept back button to prevent app from closing unexpectedly
     function handleBackButton(e) {
-      const modalClose = document.querySelector('[data-modal-close]');
+      const modalClose = document.querySelector('[data-modal-close]')
       if (modalClose) {
-        e.preventDefault?.();
-        modalClose.click();
+        e.preventDefault?.()
+        modalClose.click()
       }
     }
-    window.addEventListener('popstate', handleBackButton);
-    return () => window.removeEventListener('popstate', handleBackButton);
-  }, []);
+    window.addEventListener('popstate', handleBackButton)
+    return () => window.removeEventListener('popstate', handleBackButton)
+  }, [])
   return (
     <AuthProvider>
       <CartProvider>
-        <div className="min-h-screen flex flex-col bg-slate-50 relative">
+        <div className="min-h-screen flex flex-col bg-[#f8fafc] relative">
           <NavBar />
-          <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+          <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-4 sm:py-6 pb-28 md:pb-6">
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/cart" element={<Cart />} />
@@ -53,7 +54,8 @@ export default function App() {
             </Routes>
           </main>
           <ChatWidget />
-          <footer className="text-center text-xs text-ink/50 py-6 border-t border-ink/5 mt-auto flex flex-col items-center gap-1.5">
+          <BottomNav />
+          <footer className="text-center text-xs text-ink/50 py-6 pb-24 md:pb-6 border-t border-ink/5 mt-auto flex flex-col items-center gap-1.5">
             <img src="/logo.png" alt="FreshTokry" className="w-8 h-8 object-contain rounded-full opacity-80" />
             <span>FreshTokry &mdash; Fresh Vegis &amp; Groceries delivered to your door</span>
           </footer>

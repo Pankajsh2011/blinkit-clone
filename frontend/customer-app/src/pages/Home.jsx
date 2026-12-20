@@ -130,28 +130,91 @@ export default function Home() {
 
   return (
     <div>
-      <div className="bg-forest rounded-xl2 p-6 mb-6 text-cream relative shadow-sm">
-        <div className="flex items-center gap-3.5 mb-3">
-          <img src="/logo.png" alt="FreshTokry" className="w-14 h-14 rounded-full bg-white object-contain p-0.5 shadow-md flex-shrink-0" />
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold leading-tight">FreshTokry</h1>
-            <p className="text-mango text-xs font-semibold">Fresh Vegis &amp; Groceries — Fast Delivery</p>
-          </div>
-        </div>
-        <p className="text-cream/80 text-xs sm:text-sm mb-4">Fresh vegetables, fruits, dairy, snacks &amp; daily essentials from your nearest dark store.</p>
+      {/* Sticky-feel Modern Search Bar */}
+      <div className="mb-4 relative">
+        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-base pointer-events-none">🔍</span>
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search for vegetables, fruits, atta, milk, chips..."
-          className="w-full rounded-xl px-4 py-3 text-ink text-sm outline-none shadow-sm"
+          className="w-full bg-white border border-slate-200/90 rounded-2xl pl-11 pr-10 py-3.5 text-ink text-sm outline-none shadow-xs focus:border-forest focus:ring-2 focus:ring-forest/15 transition-all"
         />
+        {search && (
+          <button
+            type="button"
+            onClick={() => setSearch('')}
+            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 hover:text-ink bg-slate-100 w-6 h-6 rounded-full flex items-center justify-center"
+          >
+            ✕
+          </button>
+        )}
       </div>
+
+      {/* Pro Hero Promo Banner */}
+      {!activeCategory && !search && (
+        <div className="bg-gradient-to-r from-[#0f3d2e] via-[#13533d] to-[#1a6b4f] rounded-3xl p-5 sm:p-7 mb-5 text-cream relative overflow-hidden shadow-md">
+          <div className="absolute -right-10 -top-10 w-44 h-44 bg-mango/20 rounded-full blur-2xl pointer-events-none" />
+          <div className="absolute right-12 -bottom-12 w-36 h-36 bg-emerald-300/15 rounded-full blur-2xl pointer-events-none" />
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-2 max-w-xl">
+              <div className="inline-flex items-center gap-1.5 bg-white/15 backdrop-blur-xs border border-white/20 text-mango text-[11px] font-extrabold px-3 py-1 rounded-full">
+                <span>⚡</span> FAST DELIVERY • FARM FRESH
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold leading-tight tracking-tight">
+                Fresh Deals <span className="text-mango">Up to 30% Off</span>
+              </h1>
+              <p className="text-cream/85 text-xs sm:text-sm leading-relaxed">
+                Fresh vegetables, fruits, dairy, snacks &amp; daily essentials delivered fast from your nearest store.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              <img src="/categories/fruits-vegetables.png" alt="Fresh Produce" className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white/95 p-1 shadow-lg object-cover" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Filter Pills */}
+      {categories.length > 0 && !search && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-5 no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setActiveCategory(null)}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all border ${
+              !activeCategory
+                ? 'bg-forest text-cream border-forest shadow-xs'
+                : 'bg-white text-ink/75 border-slate-200 hover:border-forest/40'
+            }`}
+          >
+            All Items
+          </button>
+          {categories.slice(0, 8).map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => setActiveCategory(c.id)}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all border ${
+                activeCategory === c.id
+                  ? 'bg-forest text-cream border-forest shadow-xs'
+                  : 'bg-white text-ink/75 border-slate-200 hover:border-forest/40'
+              }`}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && <p className="text-red-600 text-sm mb-4">{error}</p>}
 
       {!activeCategory && !search && (
         <div className="mb-8">
-          <h2 className="font-bold text-xl mb-4 text-ink">Shop by Category</h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="font-extrabold text-lg sm:text-xl text-ink tracking-tight">Shop by Category</h2>
+            <span className="text-[11px] font-bold text-forest bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 rounded-full">
+              {categories.length} Categories
+            </span>
+          </div>
           <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-3">
             {categories.map((c) => {
               const iconUrl = getCategoryIconUrl(c.name) || c.imageUrl || c.iconUrl
@@ -188,7 +251,10 @@ export default function Home() {
       )}
 
       {(!activeCategory && !search) && (
-        <h2 className="font-bold text-xl mb-4 text-ink">All Products</h2>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-extrabold text-lg sm:text-xl text-ink tracking-tight">All Products</h2>
+          <span className="text-xs font-semibold text-ink/50">{visibleProducts.length} items</span>
+        </div>
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
