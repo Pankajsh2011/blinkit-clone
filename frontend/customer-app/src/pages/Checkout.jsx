@@ -3,6 +3,7 @@ import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useCart } from '../context/CartContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { placeOrder, getNearestStore, getStoreSettings, getCategories } from '../lib/api.js'
+import { createYoupiPayment, getYoupiPaymentStatus, cancelYoupiPayment } from '../lib/youpiGateway.js'
 import { db } from '../lib/firebase.js'
 import { doc, onSnapshot, setDoc, collection, addDoc, updateDoc, deleteDoc, increment, serverTimestamp, query, where, getDocs, limit } from 'firebase/firestore'
 
@@ -94,6 +95,9 @@ export default function Checkout() {
   const [pendingOrder, setPendingOrder] = useState(null)
   const [pendingDraft, setPendingDraft] = useState(null)
   const [upiUtr, setUpiUtr] = useState('')
+  const [youpiSession, setYoupiSession] = useState(null)
+  const [youpiStatus, setYoupiStatus] = useState('')
+  const [youpiNotice, setYoupiNotice] = useState('')
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState(null)
   const [geoStatus, setGeoStatus] = useState('')
@@ -389,23 +393,43 @@ export default function Checkout() {
         freebie
       }
 
-      // Handle UPI Payment Flow: DO NOT create Firestore order until UTR is verified!
+      // Handle UPI Payment Flow: Try YouPI-PG first, else fallback to Direct UPI + mandatory UTR
       if (paymentMethod === 'UPI') {
         const tempRef = 'FT' + Date.now().toString().slice(-8)
         setPendingDraft(orderPayload)
         setPendingOrder({ id: tempRef, ...orderPayload })
         setUpiUtr('')
         setSplitPart(0)
-        setStep('upi_waiting')
 
-        // 🚀 Immediately trigger redirection to the chosen UPI app
-        const targetUrl = getSelectedAppUrl(upiApp, tempRef)
         try {
-          window.location.href = targetUrl
-        } catch (e) {
-          console.warn('Auto redirect failed, user can tap manual button:', e)
+          const yp = await createYoupiPayment({
+            orderId: tempRef,
+            amount: grandTotal,
+            customer: {
+              name: userProfile?.name || 'FreshTokry Customer',
+              email: email || undefined,
+              phoneNumber: mobile
+            },
+            description: `FreshTokry Order #${tempRef}`
+          })
+          setYoupiSession(yp)
+          setYoupiStatus(yp.status || 'INITIATED')
+          setYoupiNotice('')
+          setStep('upi_waiting')
+          return
+        } catch (ypErr) {
+          setYoupiSession(null)
+          setYoupiStatus('')
+          setYoupiNotice(`YouPI-PG (${ypErr.message}) — Direct UPI + 12-digit UTR verification active hai.`)
+          setStep('upi_waiting')
+          const targetUrl = getSelectedAppUrl(upiApp, tempRef)
+          try {
+            window.location.href = targetUrl
+          } catch (e) {
+            console.warn('Auto redirect failed, user can tap manual button:', e)
+          }
+          return
         }
-        return
       }
 
       const order = await placeOrder(orderPayload)
@@ -452,8 +476,78 @@ export default function Checkout() {
     setStoreUpiId(next)
   }
 
+  const youpiFinalizingRef = React.useRef(false)
+
+  async function finalizeYoupiOrder(draft, paymentData) {
+    if (youpiFinalizingRef.current || !draft) return
+    youpiFinalizingRef.current = true
+    try {
+      setPlacing(true)
+      const order = await placeOrder({
+        ...draft,
+        paymentMethod: 'UPI',
+        paymentStatus: 'SUCCESS',
+        paymentCollectedVia: 'YOUPI_PG',
+        youpiPaymentId: paymentData.paymentId,
+        youpiVerificationLevel: paymentData.verificationLevel ?? 1
+      })
+      if (user?.uid) {
+        await addDoc(collection(db, `scratchCards/${user.uid}/cards`), {
+          orderId: order.id, status: 'unscratched', createdAt: serverTimestamp()
+        }).catch(() => {})
+      }
+      clearCart()
+      navigate(`/orders/${order.id}`)
+    } catch (err) {
+      youpiFinalizingRef.current = false
+      setError('Order creation error: ' + err.message)
+      setPlacing(false)
+    }
+  }
+
+  // Auto-poll YouPI-PG payment status every 3s while on upi_waiting
+  useEffect(() => {
+    if (step !== 'upi_waiting' || !youpiSession?.paymentId || !pendingDraft) return
+    let active = true
+    const poll = async () => {
+      try {
+        const st = await getYoupiPaymentStatus(youpiSession.paymentId)
+        if (!active) return
+        setYoupiStatus(st.status || '')
+        if (st.status === 'SUCCESS') {
+          await finalizeYoupiOrder(pendingDraft, st)
+        } else if (st.status === 'FAILED' || st.status === 'EXPIRED' || st.status === 'CANCELLED') {
+          setError(`Payment ${st.status} ho gaya hai. Dobara try karein ya COD chunein.`)
+        }
+      } catch (_) {}
+    }
+    const timer = setInterval(poll, 3000)
+    return () => { active = false; clearInterval(timer) }
+  }, [step, youpiSession, pendingDraft])
+
   async function handleConfirmUpiPaid() {
     if (!pendingOrder || !pendingDraft) return
+
+    // If YouPI-PG session is active, verify strictly via YouPI-PG API
+    if (youpiSession?.paymentId) {
+      try {
+        setPlacing(true)
+        setError(null)
+        const st = await getYoupiPaymentStatus(youpiSession.paymentId)
+        setYoupiStatus(st.status || '')
+        if (st.status === 'SUCCESS') {
+          await finalizeYoupiOrder(pendingDraft, st)
+          return
+        }
+        setError(`Payment abhi verify nahi hui (Status: ${st.status || 'PENDING'}). Pehle YouPI-PG par payment complete karein!`)
+      } catch (err) {
+        setError('YouPI-PG status check failed: ' + err.message)
+      } finally {
+        setPlacing(false)
+      }
+      return
+    }
+
     if (splitPart === 1) { setSplitPart(2); setError(null); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
 
     const cleanUtr = upiUtr.trim().toUpperCase()
@@ -528,6 +622,12 @@ export default function Checkout() {
   async function handleCancelPendingOrder() {
     if (!pendingOrder) return
     if (!window.confirm('Kya aap wapas payment method chunna chahte hain?')) return
+    if (youpiSession?.paymentId) {
+      await cancelYoupiPayment(youpiSession.paymentId)
+    }
+    setYoupiSession(null)
+    setYoupiStatus('')
+    setYoupiNotice('')
     setPendingOrder(null)
     setPendingDraft(null)
     setUpiUtr('')
@@ -999,8 +1099,75 @@ export default function Checkout() {
       {/* ========== STEP 3: UPI WAITING & REDIRECT SCREEN ========== */}
       {step === 'upi_waiting' && pendingOrder && upiLinks && (
         <div className="space-y-4 animate-in fade-in">
+          {youpiSession?.checkoutUrl ? (
+            <div className="bg-white rounded-2xl border border-emerald-200 p-4 sm:p-5 text-center space-y-3 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-left">
+                  <h3 className="text-base sm:text-lg font-extrabold text-ink">
+                    YouPI-PG Secure Payment — ₹{Number(grandTotal || 0).toFixed(0)}
+                  </h3>
+                  <p className="text-xs text-ink/60">
+                    Ref #{pendingOrder.id} · Auto-verifying payment in real time
+                  </p>
+                </div>
+                <span className="text-[11px] font-bold bg-emerald-50 text-forest border border-emerald-200 px-3 py-1 rounded-full">
+                  Status: {youpiStatus || 'INITIATED'}
+                </span>
+              </div>
+
+              <iframe
+                src={youpiSession.checkoutUrl}
+                title="YouPI-PG Checkout"
+                className="w-full h-[540px] rounded-2xl border border-slate-200 bg-slate-50"
+                allow="payment *"
+              />
+
+              <div className="flex justify-center">
+                <a
+                  href={youpiSession.checkoutUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-bold text-forest bg-forest/10 hover:bg-forest/20 px-4 py-2 rounded-xl transition-colors"
+                >
+                  🔗 Open YouPI-PG Checkout in New Tab ↗
+                </a>
+              </div>
+
+              {error && <p className="text-red-600 text-sm bg-red-50 p-2.5 rounded-lg border border-red-200">{error}</p>}
+
+              <div className="space-y-2 pt-1">
+                <button
+                  onClick={handleConfirmUpiPaid}
+                  disabled={placing}
+                  className="w-full bg-emerald-600 text-white font-bold py-3.5 px-4 rounded-xl shadow-md text-sm hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+                >
+                  {placing ? 'Checking Payment Status...' : '🔄 Check & Verify Payment Status'}
+                </button>
+                <button
+                  onClick={handleSwitchToCod}
+                  disabled={placing}
+                  className="w-full bg-white border border-forest text-forest font-semibold py-2.5 px-4 rounded-xl text-xs hover:bg-forest/5 transition-colors"
+                >
+                  💵 Pay Cash on Delivery (COD) Instead
+                </button>
+                <button
+                  onClick={handleCancelPendingOrder}
+                  disabled={placing}
+                  className="w-full text-center text-xs text-red-500 hover:text-red-700 py-1"
+                >
+                  ✕ Cancel & change payment method
+                </button>
+              </div>
+            </div>
+          ) : (
+          <>
           {/* Header Card */}
           <div className="bg-white rounded-2xl border border-ink/10 p-5 text-center shadow-md space-y-3">
+            {youpiNotice && (
+              <p className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-left">
+                ℹ️ {youpiNotice}
+              </p>
+            )}
             <div className="w-16 h-16 rounded-full bg-mango/20 text-forest mx-auto flex items-center justify-center text-3xl animate-bounce">
               📲
             </div>
@@ -1194,6 +1361,8 @@ export default function Checkout() {
               ✕ Cancel this order & change payment method
             </button>
           </div>
+          </>
+          )}
         </div>
       )}
     </div>
