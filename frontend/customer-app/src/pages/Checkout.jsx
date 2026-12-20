@@ -4,7 +4,7 @@ import { useCart } from '../context/CartContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { placeOrder, getNearestStore, getStoreSettings, getCategories } from '../lib/api.js'
 import { db } from '../lib/firebase.js'
-import { doc, onSnapshot, setDoc, collection, addDoc, updateDoc, deleteDoc, increment, serverTimestamp } from 'firebase/firestore'
+import { doc, onSnapshot, setDoc, collection, addDoc, updateDoc, deleteDoc, increment, serverTimestamp, query, where, getDocs, limit } from 'firebase/firestore'
 
 // Generate precise UPI payment deep links and Android Intents
 function getUpiDetails(upiId, merchantName, amount, orderId) {
@@ -92,6 +92,8 @@ export default function Checkout() {
   // UI State
   const [step, setStep] = useState('address') // 'address' | 'payment' | 'upi_waiting'
   const [pendingOrder, setPendingOrder] = useState(null)
+  const [pendingDraft, setPendingDraft] = useState(null)
+  const [upiUtr, setUpiUtr] = useState('')
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState(null)
   const [geoStatus, setGeoStatus] = useState('')
@@ -387,6 +389,25 @@ export default function Checkout() {
         freebie
       }
 
+      // Handle UPI Payment Flow: DO NOT create Firestore order until UTR is verified!
+      if (paymentMethod === 'UPI') {
+        const tempRef = 'FT' + Date.now().toString().slice(-8)
+        setPendingDraft(orderPayload)
+        setPendingOrder({ id: tempRef, ...orderPayload })
+        setUpiUtr('')
+        setSplitPart(0)
+        setStep('upi_waiting')
+
+        // 🚀 Immediately trigger redirection to the chosen UPI app
+        const targetUrl = getSelectedAppUrl(upiApp, tempRef)
+        try {
+          window.location.href = targetUrl
+        } catch (e) {
+          console.warn('Auto redirect failed, user can tap manual button:', e)
+        }
+        return
+      }
+
       const order = await placeOrder(orderPayload)
 
       // Scratch card
@@ -414,21 +435,6 @@ export default function Checkout() {
         navigate(`/orders/${order.id}`)
         return
       }
-
-      // Handle UPI Payment Flow
-      if (paymentMethod === 'UPI') {
-        setPendingOrder({ id: order.id, ...orderPayload })
-        setSplitPart(0)
-        setStep('upi_waiting')
-
-        // 🚀 Immediately trigger redirection to the chosen UPI app
-        const targetUrl = getSelectedAppUrl(upiApp, order.id)
-        try {
-          window.location.href = targetUrl
-        } catch (e) {
-          console.warn('Auto redirect failed, user can tap manual button:', e)
-        }
-      }
     } catch (e) {
       setError(e.message)
     } finally {
@@ -447,19 +453,46 @@ export default function Checkout() {
   }
 
   async function handleConfirmUpiPaid() {
-    if (!pendingOrder) return
+    if (!pendingOrder || !pendingDraft) return
     if (splitPart === 1) { setSplitPart(2); setError(null); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
+
+    const cleanUtr = upiUtr.trim().toUpperCase()
+    if (!/^[A-Z0-9]{12,24}$/.test(cleanUtr)) {
+      setError('Kripya sahi 12-digit UPI UTR / Transaction ID dalein. Bina payment verification ke order place nahi hoga!')
+      return
+    }
+    if (/^(.)\1+$/.test(cleanUtr) || cleanUtr === '123456789012') {
+      setError('Kripya asli UPI UTR / Reference Number dalein (fake number valid nahi hai).')
+      return
+    }
+
     try {
       setPlacing(true)
-      await updateDoc(doc(db, 'orders', pendingOrder.id), {
-        paymentStatus: 'SUCCESS',
+      setError(null)
+      const dupSnap = await getDocs(query(collection(db, 'orders'), where('upiUtr', '==', cleanUtr), limit(1)))
+      if (!dupSnap.empty) {
+        setError('Yeh UTR / Transaction ID pehle hi kisi order mein use ho chuka hai. Kripya apni payment ka sahi UTR dalein.')
+        setPlacing(false)
+        return
+      }
+
+      const order = await placeOrder({
+        ...pendingDraft,
+        paymentMethod: 'UPI',
+        paymentStatus: 'PENDING_VERIFICATION',
         paymentCollectedVia: `UPI_${upiApp.toUpperCase()}${splitPart === 2 ? '_SPLIT2' : ''}`,
-        updatedAt: serverTimestamp()
+        upiUtr: cleanUtr,
+        upiTempRef: pendingOrder.id
       })
+      if (user?.uid) {
+        await addDoc(collection(db, `scratchCards/${user.uid}/cards`), {
+          orderId: order.id, status: 'unscratched', createdAt: serverTimestamp()
+        }).catch(() => {})
+      }
       clearCart()
-      navigate(`/orders/${pendingOrder.id}`)
+      navigate(`/orders/${order.id}`)
     } catch (err) {
-      setError('Confirmation error: ' + err.message)
+      setError('Verification error: ' + err.message)
     } finally {
       setPlacing(false)
     }
@@ -467,17 +500,23 @@ export default function Checkout() {
 
   // Switch to Cash on Delivery (Fail-safe if UPI fails)
   async function handleSwitchToCod() {
-    if (!pendingOrder) return
+    if (!pendingDraft) return
     try {
       setPlacing(true)
-      await updateDoc(doc(db, 'orders', pendingOrder.id), {
+      setError(null)
+      const order = await placeOrder({
+        ...pendingDraft,
         paymentMethod: 'COD',
         paymentStatus: 'PENDING',
-        paymentCollectedVia: null,
-        updatedAt: serverTimestamp()
+        paymentCollectedVia: null
       })
+      if (user?.uid) {
+        await addDoc(collection(db, `scratchCards/${user.uid}/cards`), {
+          orderId: order.id, status: 'unscratched', createdAt: serverTimestamp()
+        }).catch(() => {})
+      }
       clearCart()
-      navigate(`/orders/${pendingOrder.id}`)
+      navigate(`/orders/${order.id}`)
     } catch (err) {
       setError('Error switching to COD: ' + err.message)
     } finally {
@@ -488,14 +527,12 @@ export default function Checkout() {
   // Cancel pending order
   async function handleCancelPendingOrder() {
     if (!pendingOrder) return
-    if (!window.confirm('Kya aap is order ko cancel karke wapas payment method chunna chahte hain?')) return
-    try {
-      await deleteDoc(doc(db, 'orders', pendingOrder.id)).catch(() => {})
-      setPendingOrder(null)
-      setStep('payment')
-    } catch (err) {
-      setError(err.message)
-    }
+    if (!window.confirm('Kya aap wapas payment method chunna chahte hain?')) return
+    setPendingOrder(null)
+    setPendingDraft(null)
+    setUpiUtr('')
+    setStep('payment')
+    setError(null)
   }
 
   function copyUpiId() {
@@ -1113,14 +1150,32 @@ export default function Checkout() {
             </div>
           )}
 
+          {/* Mandatory UPI UTR / Transaction ID Verification */}
+          <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 text-left space-y-2">
+            <label className="text-xs font-extrabold text-forest block">
+              Enter 12-digit UPI UTR / Transaction ID *
+            </label>
+            <input
+              type="text"
+              value={upiUtr}
+              onChange={(e) => setUpiUtr(e.target.value.replace(/[^a-zA-Z0-9]/g, '').slice(0, 24))}
+              placeholder="e.g. 435612890123 (12-digit UTR)"
+              maxLength={24}
+              className="w-full bg-white border border-forest/30 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-wider outline-none focus:border-forest focus:ring-2 focus:ring-forest/15"
+            />
+            <p className="text-[11px] text-ink/70 leading-relaxed">
+              Payment complete karne ke baad PhonePe / Google Pay / Paytm se <strong>12-digit UTR / Ref ID</strong> yahan dalein — bina valid UTR ke order place nahi hoga.
+            </p>
+          </div>
+
           {/* Action Buttons: Confirm Paid or Switch to COD */}
-          <div className="space-y-2 pt-2">
+          <div className="space-y-2 pt-1">
             <button
               onClick={handleConfirmUpiPaid}
               disabled={placing}
               className="w-full bg-emerald-600 text-white font-bold py-3.5 px-4 rounded-xl shadow-md text-sm hover:bg-emerald-700 disabled:opacity-50 transition-colors"
             >
-              {placing ? 'Verifying...' : '✅ I Have Completed Payment (Track Order)'}
+              {placing ? 'Verifying Payment...' : '✅ Verify Payment & Place Order'}
             </button>
 
             <button
