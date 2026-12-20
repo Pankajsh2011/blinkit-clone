@@ -331,7 +331,9 @@ export default function Home() {
           <span><strong className="text-forest">FreshTokry</strong> — Fresh Vegis &amp; Groceries</span>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <span>Need help? Email us:</span>
+          <Link to="/privacy-policy" className="font-semibold text-forest hover:underline">Privacy Policy</Link>
+          <span className="text-ink/30">•</span>
+          <Link to="/terms-of-service" className="font-semibold text-forest hover:underline">Terms of Service</Link>
           <a
             href="mailto:support@freshtokry.com"
             className="font-bold text-forest bg-forest/10 px-3 py-1 rounded-full hover:bg-forest/20 transition-colors"

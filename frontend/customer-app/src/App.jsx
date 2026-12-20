@@ -13,6 +13,8 @@ import OrdersHistory from './pages/OrdersHistory.jsx'
 import Login from './pages/Login.jsx'
 import Wallet from './pages/Wallet.jsx'
 import SavedAddresses from './pages/SavedAddresses.jsx'
+import PrivacyPolicy from './pages/PrivacyPolicy.jsx'
+import TermsOfService from './pages/TermsOfService.jsx'
 import ChatWidget from './components/ChatWidget.jsx'
 
 function ProtectedRoute({ children }) {
@@ -50,14 +52,23 @@ export default function App() {
               <Route path="/orders/:orderId" element={<ProtectedRoute><OrderTracking /></ProtectedRoute>} />
               <Route path="/wallet" element={<ProtectedRoute><Wallet /></ProtectedRoute>} />
               <Route path="/addresses" element={<ProtectedRoute><SavedAddresses /></ProtectedRoute>} />
+              <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+              <Route path="/terms-of-service" element={<TermsOfService />} />
               <Route path="/login" element={<Login />} />
             </Routes>
           </main>
           <ChatWidget />
           <BottomNav />
-          <footer className="text-center text-xs text-ink/50 py-6 pb-24 md:pb-6 border-t border-ink/5 mt-auto flex flex-col items-center gap-1.5">
+          <footer className="text-center text-xs text-ink/50 py-6 pb-24 md:pb-6 border-t border-ink/5 mt-auto flex flex-col items-center gap-2">
             <img src="/logo.png" alt="FreshTokry" className="w-8 h-8 object-contain rounded-full opacity-80" />
             <span>FreshTokry &mdash; Fresh Vegis &amp; Groceries delivered to your door</span>
+            <div className="flex items-center gap-4 text-[11px] font-semibold text-forest">
+              <a href="/privacy-policy" className="hover:underline">Privacy Policy</a>
+              <span className="text-ink/30">•</span>
+              <a href="/terms-of-service" className="hover:underline">Terms of Service</a>
+              <span className="text-ink/30">•</span>
+              <a href="mailto:support@freshtokry.com" className="hover:underline">support@freshtokry.com</a>
+            </div>
           </footer>
         </div>
       </CartProvider>
