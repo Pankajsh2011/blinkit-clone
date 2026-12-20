@@ -153,62 +153,19 @@ export default function Home() {
         )}
       </div>
 
-      {/* Pro Hero Offer Banner (Hindi - First 100 Downloads & Verified Login Offer) */}
+      {/* Pro Promo Banner */}
       {!activeCategory && !search && (
-        <div className="bg-gradient-to-br from-[#0a2e22] via-[#124e3a] to-[#1a6e51] rounded-3xl p-5 sm:p-7 mb-6 text-cream relative overflow-hidden shadow-lg border border-emerald-400/20">
-          <div className="absolute -right-12 -top-12 w-56 h-56 bg-amber-400/20 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute left-1/3 -bottom-16 w-48 h-48 bg-emerald-300/15 rounded-full blur-3xl pointer-events-none" />
-
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div className="space-y-2.5 max-w-2xl">
-              <div className="inline-flex items-center gap-2 bg-amber-400/20 backdrop-blur-xs border border-amber-300/35 text-amber-200 text-[11px] sm:text-xs font-extrabold px-3.5 py-1 rounded-full">
-                <span>🎁</span>
-                <span>पहले 100 डाउनलोड्स • सीमित समय ऑफर</span>
-              </div>
-
-              <h1 className="text-xl sm:text-3xl font-extrabold leading-snug tracking-tight text-white">
-                ऐप डाउनलोड + वेरिफाइड लॉगिन पर{' '}
-                <span className="text-amber-300 underline decoration-amber-300/60 underline-offset-4">₹150/- का सरप्राइज़ गिफ्ट</span>{' '}
-                फ्री!
-              </h1>
-
-              <p className="text-emerald-50/90 text-xs sm:text-sm leading-relaxed">
-                <strong className="text-amber-200">₹299/-</strong> या उससे अधिक के ऑर्डर पर पाएं{' '}
-                <strong className="text-white">₹150/-</strong> का शानदार सरप्राइज़ गिफ्ट — ताज़ा सब्ज़ियाँ, फल और किराना तेज़ डिलीवरी के साथ।
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <a
-                  href="#download-apps"
-                  className="bg-amber-400 hover:bg-amber-300 text-[#0a2e22] font-extrabold text-xs sm:text-sm px-4 py-2 rounded-xl shadow-md active:scale-95 transition-all inline-flex items-center gap-1.5"
-                >
-                  <span>📱</span> ऐप डाउनलोड करें
-                </a>
-                {user ? (
-                  <span className="bg-white/15 border border-white/25 text-white font-bold text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5">
-                    <span>✅</span> वेरिफाइड लॉगिन सक्रिय
-                  </span>
-                ) : (
-                  <Link
-                    to="/login"
-                    className="bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs sm:text-sm px-4 py-2 rounded-xl active:scale-95 transition-all inline-flex items-center gap-1.5"
-                  >
-                    <span>🔐</span> लॉगिन करें
-                  </Link>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 shrink-0 self-start md:self-center">
-              <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-3.5 text-center shadow-xl min-w-[132px]">
-                <div className="text-3xl mb-1">🎁</div>
-                <div className="text-[10px] uppercase tracking-wider text-amber-200 font-bold">Surprise Gift</div>
-                <div className="text-xl font-black text-white leading-tight">₹150/-</div>
-                <div className="text-[10px] text-emerald-100/90 mt-0.5 font-medium">₹299+ ऑर्डर पर</div>
-              </div>
-            </div>
-          </div>
-        </div>
+        <a
+          href="#download-apps"
+          className="block rounded-3xl overflow-hidden mb-6 shadow-lg border border-emerald-200/70 hover:shadow-xl transition-shadow group"
+          title="App Download karein aur ₹150 ka Surprise Free Gift paayen!"
+        >
+          <img
+            src="/promo-banner.jpg"
+            alt="First 100 Customers - Download FreshTokry App, Verify Email ID & Place ₹299 Order for ₹150 Surprise Free Gift"
+            className="w-full h-auto object-cover block group-hover:scale-[1.01] transition-transform duration-300"
+          />
+        </a>
       )}
 
       {error && <p className="text-red-600 text-sm mb-4">{error}</p>}
