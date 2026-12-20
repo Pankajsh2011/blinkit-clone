@@ -530,6 +530,8 @@ export async function getStoreSettings() {
       partnerApprovalMode: data.partnerApprovalMode || 'AUTO',
       smsGatewayUrl: data.smsGatewayUrl || 'https://freshtokry-sms-gateway.onrender.com',
       smsGatewayKey: data.smsGatewayKey !== undefined ? data.smsGatewayKey : 'changeme-local-key',
+      youpiGatewayUrl: data.youpiGatewayUrl || 'http://localhost:7000',
+      youpiMerchantId: data.youpiMerchantId || '',
       ...data,
     }
   }
@@ -595,6 +597,8 @@ export async function updateStoreSettings(data) {
     adminRecoveryPin: data.adminRecoveryPin ? String(data.adminRecoveryPin).trim() : '7860',
     smsGatewayUrl: data.smsGatewayUrl ? String(data.smsGatewayUrl).trim().replace(/\/+$/, '') : 'https://freshtokry-sms-gateway.onrender.com',
     smsGatewayKey: data.smsGatewayKey !== undefined ? String(data.smsGatewayKey).trim() : 'changeme-local-key',
+    youpiGatewayUrl: data.youpiGatewayUrl ? String(data.youpiGatewayUrl).trim().replace(/\/+$/, '') : 'http://localhost:7000',
+    youpiMerchantId: data.youpiMerchantId ? String(data.youpiMerchantId).trim() : '',
     updatedAt: serverTimestamp()
   }, { merge: true })
   return { success: true }

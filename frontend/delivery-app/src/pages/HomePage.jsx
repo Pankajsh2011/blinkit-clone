@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { createYoupiPayment, getYoupiPaymentStatus } from '../lib/youpiGateway.js'
 
 const SHIFT_SLOTS = [
   { id: 'morning', label: 'Morning', time: '6AM–11AM', icon: '🌅' },
@@ -67,6 +68,10 @@ export default function HomePage({
   // Local fallback state if props aren't provided by caller
   const [localCollectionMethod, setLocalCollectionMethod] = useState('CASH')
   const [localShowQrModal, setLocalShowQrModal] = useState(false)
+  const [youpiSession, setYoupiSession] = useState(null)
+  const [youpiStatus, setYoupiStatus] = useState('')
+  const [youpiError, setYoupiError] = useState('')
+  const [youpiBusy, setYoupiBusy] = useState(false)
 
   const activeCollectionMethod = setCollectionMethod ? collectionMethod : localCollectionMethod
   const updateCollectionMethod = (method) => {
@@ -79,6 +84,48 @@ export default function HomePage({
     if (setShowQrModal) setShowQrModal(val)
     else setLocalShowQrModal(val)
   }
+
+  async function initPartnerYoupi() {
+    if (!activeOrder?.id) return
+    setYoupiBusy(true)
+    setYoupiError('')
+    try {
+      const yp = await createYoupiPayment({
+        orderId: activeOrder.id,
+        amount: computedGrandTotal,
+        customer: {
+          name: activeOrder.customerName || 'FreshTokry Customer',
+          phoneNumber: activeOrder.deliveryMobile
+        },
+        description: `Partner Doorstep Order #${activeOrder.id.slice(0, 8)}`
+      })
+      setYoupiSession(yp)
+      setYoupiStatus(yp.status || 'INITIATED')
+    } catch (err) {
+      setYoupiSession(null)
+      setYoupiStatus('')
+      setYoupiError(`YouPI-PG (${err.message}) — Direct UPI QR active hai.`)
+    } finally {
+      setYoupiBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!activeQrModal || !youpiSession?.paymentId) return
+    let active = true
+    const poll = async () => {
+      try {
+        const st = await getYoupiPaymentStatus(youpiSession.paymentId)
+        if (!active) return
+        setYoupiStatus(st.status || '')
+        if (st.status === 'SUCCESS' && onCompleteDelivery) {
+          onCompleteDelivery('YOUPI_PG')
+        }
+      } catch (_) {}
+    }
+    const t = setInterval(poll, 3000)
+    return () => { active = false; clearInterval(t) }
+  }, [activeQrModal, youpiSession])
 
   // Calculated stats with fallbacks
   const computedEarnings = todayEarnings !== undefined
@@ -660,6 +707,7 @@ export default function HomePage({
                         onClick={() => {
                           updateCollectionMethod('QR_CODE')
                           updateShowQrModal(true)
+                          initPartnerYoupi()
                         }}
                         className={`p-2.5 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 shadow-sm ${
                           activeQrModal
@@ -672,38 +720,88 @@ export default function HomePage({
                       </button>
                     </div>
 
-                    {/* QR Code Section */}
+                    {/* QR Code / YouPI-PG Section */}
                     {activeQrModal && (
                       <div className="bg-white p-4 rounded-2xl border border-amber-200 text-center space-y-3 shadow-inner">
-                        <p className="text-xs font-bold text-ink">Scan & Pay via any UPI App</p>
-                        <div className="inline-block p-2 bg-white rounded-2xl border-2 border-dashed border-mango shadow-sm">
-                          <img
-                            src={computedQrCodeUrl}
-                            alt="FreshTokry UPI QR Code"
-                            className="w-44 h-44 mx-auto rounded-lg object-contain"
-                          />
-                        </div>
-                        <div>
-                          <p className="text-sm font-extrabold text-forest">Amount: ₹{computedGrandTotal}</p>
-                          <p className="text-[11px] text-ink/60 font-mono mt-0.5">UPI ID: {activeStoreUpi}</p>
-                        </div>
-                        <a
-                          href={`upi://pay?pa=${encodeURIComponent(activeStoreUpi)}&pn=${activeStoreMerchant}&am=${computedGrandTotal}&cu=INR&tn=${encodeURIComponent(`FreshTokry Order ${activeOrder?.id || ''}`)}`}
-                          className="w-full bg-gradient-to-r from-amber-500 to-mango text-ink font-bold py-2.5 rounded-xl text-xs shadow flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-98 transition-all"
-                        >
-                          <span>⚡</span>
-                          <span>Open UPI App to Pay ₹{computedGrandTotal}</span>
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (onCompleteDelivery) onCompleteDelivery('QR_CODE')
-                          }}
-                          className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs shadow transition-all flex items-center justify-center gap-1"
-                        >
-                          <span>✓</span>
-                          <span>Confirm QR Payment Received</span>
-                        </button>
+                        {youpiBusy ? (
+                          <p className="text-xs font-bold text-forest py-4">Connecting to YouPI-PG...</p>
+                        ) : youpiSession?.checkoutUrl ? (
+                          <>
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-bold text-forest">YouPI-PG Live QR</span>
+                              <span className="font-bold bg-emerald-50 text-forest px-2 py-0.5 rounded-full border border-emerald-200">
+                                {youpiStatus || 'INITIATED'}
+                              </span>
+                            </div>
+                            <iframe
+                              src={youpiSession.checkoutUrl}
+                              title="YouPI-PG Partner Checkout"
+                              className="w-full h-80 rounded-xl border border-slate-200 bg-slate-50"
+                              allow="payment *"
+                            />
+                            <a
+                              href={youpiSession.checkoutUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block text-[11px] font-bold text-forest underline"
+                            >
+                              🔗 Open YouPI-PG in New Tab ↗
+                            </a>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const st = await getYoupiPaymentStatus(youpiSession.paymentId)
+                                  setYoupiStatus(st.status || '')
+                                  if (st.status === 'SUCCESS' && onCompleteDelivery) {
+                                    onCompleteDelivery('YOUPI_PG')
+                                  } else {
+                                    setYoupiError(`Payment abhi verify nahi hui (Status: ${st.status || 'PENDING'}).`)
+                                  }
+                                } catch (e) {
+                                  setYoupiError(e.message)
+                                }
+                              }}
+                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs shadow transition-all"
+                            >
+                              🔄 Check &amp; Verify YouPI-PG Payment
+                            </button>
+                            {youpiError && <p className="text-[11px] text-red-600 font-semibold">{youpiError}</p>}
+                          </>
+                        ) : (
+                          <>
+                            {youpiError && <p className="text-[10px] text-amber-800 bg-amber-50 p-2 rounded-lg border border-amber-200">{youpiError}</p>}
+                            <p className="text-xs font-bold text-ink">Scan &amp; Pay via any UPI App</p>
+                            <div className="inline-block p-2 bg-white rounded-2xl border-2 border-dashed border-mango shadow-sm">
+                              <img
+                                src={computedQrCodeUrl}
+                                alt="FreshTokry UPI QR Code"
+                                className="w-44 h-44 mx-auto rounded-lg object-contain"
+                              />
+                            </div>
+                            <div>
+                              <p className="text-sm font-extrabold text-forest">Amount: ₹{computedGrandTotal}</p>
+                              <p className="text-[11px] text-ink/60 font-mono mt-0.5">UPI ID: {activeStoreUpi}</p>
+                            </div>
+                            <a
+                              href={`upi://pay?pa=${encodeURIComponent(activeStoreUpi)}&pn=${activeStoreMerchant}&am=${computedGrandTotal}&cu=INR&tn=${encodeURIComponent(`FreshTokry Order ${activeOrder?.id || ''}`)}`}
+                              className="w-full bg-gradient-to-r from-amber-500 to-mango text-ink font-bold py-2.5 rounded-xl text-xs shadow flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-98 transition-all"
+                            >
+                              <span>⚡</span>
+                              <span>Open UPI App to Pay ₹{computedGrandTotal}</span>
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onCompleteDelivery) onCompleteDelivery('QR_CODE')
+                              }}
+                              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-xl text-xs shadow transition-all flex items-center justify-center gap-1"
+                            >
+                              <span>✓</span>
+                              <span>Confirm QR Payment Received</span>
+                            </button>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>

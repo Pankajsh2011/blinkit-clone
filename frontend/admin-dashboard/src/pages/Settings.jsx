@@ -553,6 +553,32 @@ export default function Settings() {
               <p className="text-[10px] text-ink/50 mt-1">Wahi <code>API_KEY</code> jo <code>free-sms-gateway/.env</code> mein hai</p>
             </div>
           </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-ink/10">
+            <div>
+              <label className="text-xs font-bold text-ink">💳 YouPI-PG Gateway URL (Customer &amp; Partner Apps)</label>
+              <input
+                type="url"
+                value={form.youpiGatewayUrl || 'http://localhost:7000'}
+                onChange={(e) => setForm({ ...form, youpiGatewayUrl: e.target.value })}
+                placeholder="https://your-youpi-tunnel.trycloudflare.com"
+                className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mt-1 font-mono text-forest bg-slate-50"
+              />
+              <p className="text-[10px] text-ink/50 mt-1">Local: <code>http://localhost:7000</code> | Live apps ke liye Cloudflare Tunnel / HTTPS URL dalein</p>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-ink">YouPI Merchant ID (Optional)</label>
+              <input
+                type="text"
+                value={form.youpiMerchantId || ''}
+                onChange={(e) => setForm({ ...form, youpiMerchantId: e.target.value })}
+                placeholder="Default merchant (leave blank)"
+                className="w-full border border-ink/20 rounded-lg p-2.5 text-sm mt-1 font-mono bg-slate-50"
+              />
+              <p className="text-[10px] text-ink/50 mt-1">Agar multi-merchant setup ho to X-Merchant-Id dalein</p>
+            </div>
+          </div>
         </div>
 
         {/* 7. Official FreshTokry Support & Admin Emails */}
