@@ -153,17 +153,17 @@ export default function Home() {
         )}
       </div>
 
-      {/* Pro Promo Banner (compact & adjusted for mobile + desktop) */}
+      {/* Pro Promo Banner (cache-busted, compact, zero sidebars) */}
       {!activeCategory && !search && (
         <a
           href="#download-apps"
-          className="block max-w-3xl mx-auto rounded-2xl overflow-hidden mb-5 shadow-md border border-emerald-300/60 hover:shadow-lg transition-shadow group bg-[#128922]"
+          className="block max-w-xl mx-auto rounded-2xl overflow-hidden mb-5 shadow-md border border-emerald-300/60 hover:shadow-lg transition-shadow group"
           title="First 50 Customers: ₹299 Order par ₹100 Wallet Coupon Free!"
         >
           <img
-            src="/promo-banner.jpg"
+            src="/promo-banner-v2.jpg"
             alt="First 50 Customer - ₹299 Order par ₹100 Wallet Coupon Free"
-            className="w-full max-h-[155px] sm:max-h-[205px] md:max-h-[235px] object-contain mx-auto block group-hover:scale-[1.01] transition-transform duration-300"
+            className="w-full h-auto block group-hover:scale-[1.01] transition-transform duration-300"
           />
         </a>
       )}
