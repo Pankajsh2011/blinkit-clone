@@ -1464,32 +1464,15 @@ export default function Checkout() {
             </div>
           )}
 
-          {/* Mandatory UPI UTR / Transaction ID Verification */}
-          <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 text-left space-y-2">
-            <label className="text-xs font-extrabold text-forest block">
-              Enter 12-digit UPI UTR / Transaction ID *
-            </label>
-            <input
-              type="text"
-              value={upiUtr}
-              onChange={(e) => setUpiUtr(e.target.value.replace(/[^a-zA-Z0-9]/g, '').slice(0, 24))}
-              placeholder="e.g. 435612890123 (12-digit UTR)"
-              maxLength={24}
-              className="w-full bg-white border border-forest/30 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-wider outline-none focus:border-forest focus:ring-2 focus:ring-forest/15"
-            />
-            <p className="text-[11px] text-ink/70 leading-relaxed">
-              Payment complete karne ke baad PhonePe / Google Pay / Paytm se <strong>12-digit UTR / Ref ID</strong> yahan dalein — bina valid UTR ke order place nahi hoga.
-            </p>
-          </div>
-
-          {/* Action Buttons: Confirm Paid or Switch to COD */}
+          {/* Action Buttons: Retry Gateway or Switch to COD (No manual UTR box) */}
           <div className="space-y-2 pt-1">
             <button
-              onClick={handleConfirmUpiPaid}
+              type="button"
+              onClick={handlePlaceOrder}
               disabled={placing}
-              className="w-full bg-emerald-600 text-white font-bold py-3.5 px-4 rounded-xl shadow-md text-sm hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+              className="w-full bg-forest text-cream font-bold py-3.5 px-4 rounded-xl shadow-md text-sm hover:opacity-95 disabled:opacity-50 transition-colors"
             >
-              {placing ? 'Verifying Payment...' : '✅ Verify Payment & Place Order'}
+              {placing ? 'Connecting...' : '🔄 Retry Online Payment (Cashfree)'}
             </button>
 
             <button
