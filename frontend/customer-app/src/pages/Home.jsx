@@ -153,17 +153,17 @@ export default function Home() {
         )}
       </div>
 
-      {/* Pro Promo Banner (compact & uncropped) */}
+      {/* Pro Promo Banner (compact & adjusted for mobile + desktop) */}
       {!activeCategory && !search && (
         <a
           href="#download-apps"
-          className="block max-w-4xl mx-auto rounded-2xl overflow-hidden mb-5 shadow-md border border-emerald-200/70 hover:shadow-lg transition-shadow group bg-gradient-to-r from-[#eef9e4] via-white to-[#eef9e4]"
-          title="App Download karein aur ₹150 ka Surprise Free Gift paayen!"
+          className="block max-w-3xl mx-auto rounded-2xl overflow-hidden mb-5 shadow-md border border-emerald-300/60 hover:shadow-lg transition-shadow group bg-[#128922]"
+          title="First 50 Customers: ₹299 Order par ₹100 Wallet Coupon Free!"
         >
           <img
             src="/promo-banner.jpg"
-            alt="First 100 Customers - Download FreshTokry App, Verify Email ID & Place ₹299 Order for ₹150 Surprise Free Gift"
-            className="w-full max-h-[175px] sm:max-h-[235px] md:max-h-[270px] object-contain mx-auto block group-hover:scale-[1.01] transition-transform duration-300"
+            alt="First 50 Customer - ₹299 Order par ₹100 Wallet Coupon Free"
+            className="w-full max-h-[155px] sm:max-h-[205px] md:max-h-[235px] object-contain mx-auto block group-hover:scale-[1.01] transition-transform duration-300"
           />
         </a>
       )}
