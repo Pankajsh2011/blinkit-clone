@@ -8,13 +8,14 @@ let cachedConfig = null
 
 
 async function gatewayFetch(url, opts = {}) {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     const ctrl = new AbortController()
-    const t = setTimeout(() => ctrl.abort(), 60000)
+    const t = setTimeout(() => ctrl.abort(), 35000)
     try {
       return await fetch(url, { ...opts, signal: ctrl.signal })
     } catch (e) {
-      if (attempt === 1) throw e
+      if (attempt === 2) throw e
+      await new Promise((r) => setTimeout(r, 2500))
     } finally { clearTimeout(t) }
   }
 }
@@ -71,7 +72,7 @@ export async function sendSmsOtp(phone, appName = 'FreshTokry Partner', email = 
       })
     })
   } catch (err) {
-    throw new Error('Server jaag raha hai (free plan kabhi so jata hai) - 10 second baad dobara Send OTP dabao.')
+    throw new Error('Network slow hai, kripya kuch seconds baad dobara Send OTP try karein.')
   }
 
   const data = await res.json().catch(() => ({}))
