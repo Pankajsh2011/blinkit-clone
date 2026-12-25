@@ -653,6 +653,44 @@ export default function Orders({ user }) {
                           Mode: {o.paymentCollectedVia}
                         </p>
                       )}
+                      {o.cashfreeOrderId && (
+                        <p className="text-[10px] text-ink/70 font-mono">
+                          CF: {o.cashfreeOrderId}
+                        </p>
+                      )}
+                      {o.bankReference && (
+                        <p className="text-[10px] text-ink/70 font-mono">
+                          Ref: {o.bankReference}
+                        </p>
+                      )}
+                      {o.upiUtr && (
+                        <p className="text-[10px] text-ink/70 font-mono">
+                          UTR: {o.upiUtr}
+                        </p>
+                      )}
+                      {o.youpiPaymentId && (
+                        <p className="text-[10px] text-ink/70 font-mono">
+                          YouPI: {o.youpiPaymentId.slice(0, 12)}
+                        </p>
+                      )}
+                      {o.paymentStatus === 'PENDING_VERIFICATION' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await updateDoc(doc(db, 'orders', o.id), {
+                                paymentStatus: 'SUCCESS',
+                                updatedAt: serverTimestamp()
+                              })
+                            } catch (e) {
+                              alert('Verify error: ' + e.message)
+                            }
+                          }}
+                          className="mt-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2 py-1 rounded text-[10px]"
+                        >
+                          ✓ Verify Payment
+                        </button>
+                      )}
                       {o.tipAmount > 0 && (
                         <p className="text-[10px] text-amber-700 font-semibold">
                           🎁 Tip: +₹{o.tipAmount}

@@ -33,10 +33,29 @@ export default function Settings() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState(null)
+  const [cfStatus, setCfStatus] = useState(null)
+  const [checkingCf, setCheckingCf] = useState(false)
+
+  async function checkCashfreeHealth(baseUrl) {
+    setCheckingCf(true)
+    try {
+      const target = String(baseUrl || form.smsGatewayUrl || 'https://freshtokry-sms-gateway.onrender.com').replace(/\/+$/, '')
+      const res = await fetch(`${target}/api/cashfree/health`)
+      const data = await res.json().catch(() => ({}))
+      setCfStatus(data)
+    } catch (e) {
+      setCfStatus({ success: false, configured: false, error: e.message })
+    } finally {
+      setCheckingCf(false)
+    }
+  }
 
   useEffect(() => {
     getStoreSettings()
-      .then((data) => setForm((prev) => ({ ...prev, ...data })))
+      .then((data) => {
+        setForm((prev) => ({ ...prev, ...data }))
+        checkCashfreeHealth(data?.smsGatewayUrl)
+      })
       .catch((e) => setMsg({ error: true, text: e.message }))
       .finally(() => setLoading(false))
   }, [])
@@ -578,6 +597,29 @@ export default function Settings() {
               />
               <p className="text-[10px] text-ink/50 mt-1">Agar multi-merchant setup ho to X-Merchant-Id dalein</p>
             </div>
+          </div>
+
+          <div className="pt-3 border-t border-ink/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold text-ink flex items-center gap-1.5">
+                <span>💳</span> Cashfree Payment Gateway (Production / Sandbox)
+              </p>
+              <p className="text-[11px] text-ink/60 mt-0.5">
+                {checkingCf
+                  ? 'Checking Cashfree status on Render backend...'
+                  : cfStatus?.configured
+                    ? `✅ Connected (${String(cfStatus.mode || 'production').toUpperCase()} mode active)`
+                    : '⚠️ Render par CASHFREE_APP_ID & CASHFREE_SECRET_KEY set karein'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => checkCashfreeHealth(form.smsGatewayUrl)}
+              disabled={checkingCf}
+              className="text-xs font-bold bg-forest/10 hover:bg-forest/20 text-forest px-3.5 py-2 rounded-lg transition-colors shrink-0"
+            >
+              {checkingCf ? 'Checking...' : '🔄 Check Cashfree Status'}
+            </button>
           </div>
         </div>
 
