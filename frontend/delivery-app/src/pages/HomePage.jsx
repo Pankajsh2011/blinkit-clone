@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { createYoupiPayment, getYoupiPaymentStatus } from '../lib/youpiGateway.js'
+import { createCashfreeOrder, getCashfreeOrderStatus, openCashfreeModal } from '../lib/cashfreeGateway.js'
 
 const SHIFT_SLOTS = [
   { id: 'morning', label: 'Morning', time: '6AM–11AM', icon: '🌅' },
@@ -72,6 +73,7 @@ export default function HomePage({
   const [youpiStatus, setYoupiStatus] = useState('')
   const [youpiError, setYoupiError] = useState('')
   const [youpiBusy, setYoupiBusy] = useState(false)
+  const [cashfreeSession, setCashfreeSession] = useState(null)
 
   const activeCollectionMethod = setCollectionMethod ? collectionMethod : localCollectionMethod
   const updateCollectionMethod = (method) => {
@@ -89,6 +91,31 @@ export default function HomePage({
     if (!activeOrder?.id) return
     setYoupiBusy(true)
     setYoupiError('')
+    try {
+      const cfOrderId = `FTP_${activeOrder.id.slice(0, 12)}_${Date.now().toString().slice(-4)}`
+      const cf = await createCashfreeOrder({
+        orderId: cfOrderId,
+        amount: computedGrandTotal,
+        customer: {
+          name: activeOrder.customerName || 'FreshTokry Customer',
+          phone: activeOrder.deliveryMobile
+        },
+        note: `Partner Doorstep Order #${activeOrder.id.slice(0, 8)}`
+      })
+      setCashfreeSession(cf)
+      setYoupiSession(null)
+      setYoupiBusy(false)
+      try {
+        await openCashfreeModal(cf.payment_session_id, cf.mode)
+        const st = await getCashfreeOrderStatus(cf.order_id)
+        if (st.paid && onCompleteDelivery) {
+          onCompleteDelivery('CASHFREE')
+        }
+      } catch (_) {}
+      return
+    } catch (_) {
+      setCashfreeSession(null)
+    }
     try {
       const yp = await createYoupiPayment({
         orderId: activeOrder.id,
@@ -724,7 +751,39 @@ export default function HomePage({
                     {activeQrModal && (
                       <div className="bg-white p-4 rounded-2xl border border-amber-200 text-center space-y-3 shadow-inner">
                         {youpiBusy ? (
-                          <p className="text-xs font-bold text-forest py-4">Connecting to YouPI-PG...</p>
+                          <p className="text-xs font-bold text-forest py-4">Connecting to Payment Gateway...</p>
+                        ) : cashfreeSession?.payment_session_id ? (
+                          <div className="space-y-2.5">
+                            <p className="text-xs font-bold text-forest">Cashfree Payment Ready — ₹{computedGrandTotal}</p>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  setYoupiError('')
+                                  await openCashfreeModal(cashfreeSession.payment_session_id, cashfreeSession.mode)
+                                  const st = await getCashfreeOrderStatus(cashfreeSession.order_id)
+                                  if (st.paid && onCompleteDelivery) onCompleteDelivery('CASHFREE')
+                                } catch (e) { setYoupiError(e.message) }
+                              }}
+                              className="w-full bg-forest text-cream font-bold py-2.5 rounded-xl text-xs shadow"
+                            >
+                              💳 Open Cashfree Payment Window
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const st = await getCashfreeOrderStatus(cashfreeSession.order_id)
+                                  if (st.paid && onCompleteDelivery) onCompleteDelivery('CASHFREE')
+                                  else setYoupiError(`Payment abhi verify nahi hui (Status: ${st.order_status || 'ACTIVE'}).`)
+                                } catch (e) { setYoupiError(e.message) }
+                              }}
+                              className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs shadow"
+                            >
+                              🔄 Verify Cashfree Payment
+                            </button>
+                            {youpiError && <p className="text-[11px] text-red-600 font-semibold">{youpiError}</p>}
+                          </div>
                         ) : youpiSession?.checkoutUrl ? (
                           <>
                             <div className="flex items-center justify-between text-xs">

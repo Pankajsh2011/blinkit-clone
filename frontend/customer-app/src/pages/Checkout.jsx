@@ -4,6 +4,7 @@ import { useCart } from '../context/CartContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { placeOrder, getNearestStore, getStoreSettings, getCategories } from '../lib/api.js'
 import { createYoupiPayment, getYoupiPaymentStatus, cancelYoupiPayment } from '../lib/youpiGateway.js'
+import { createCashfreeOrder, getCashfreeOrderStatus, openCashfreeModal } from '../lib/cashfreeGateway.js'
 import { db } from '../lib/firebase.js'
 import { doc, onSnapshot, setDoc, collection, addDoc, updateDoc, deleteDoc, increment, serverTimestamp, query, where, getDocs, limit } from 'firebase/firestore'
 
@@ -98,6 +99,8 @@ export default function Checkout() {
   const [youpiSession, setYoupiSession] = useState(null)
   const [youpiStatus, setYoupiStatus] = useState('')
   const [youpiNotice, setYoupiNotice] = useState('')
+  const [cashfreeSession, setCashfreeSession] = useState(null)
+  const [cashfreeStatus, setCashfreeStatus] = useState('')
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState(null)
   const [geoStatus, setGeoStatus] = useState('')
@@ -393,7 +396,7 @@ export default function Checkout() {
         freebie
       }
 
-      // Handle UPI Payment Flow: Try YouPI-PG first, else fallback to Direct UPI + mandatory UTR
+      // Handle UPI / Online Payment Flow: Try Cashfree PG first -> YouPI-PG -> Direct UPI + mandatory UTR
       if (paymentMethod === 'UPI') {
         const tempRef = 'FT' + Date.now().toString().slice(-8)
         setPendingDraft(orderPayload)
@@ -401,6 +404,39 @@ export default function Checkout() {
         setUpiUtr('')
         setSplitPart(0)
 
+        // 1. Try Cashfree Payment Gateway (Production / Sandbox via Render backend)
+        try {
+          const cf = await createCashfreeOrder({
+            orderId: tempRef,
+            amount: grandTotal,
+            customer: {
+              id: user?.uid || undefined,
+              name: userProfile?.name || 'FreshTokry Customer',
+              email: email || undefined,
+              phone: mobile
+            },
+            note: `FreshTokry Order #${tempRef}`
+          })
+          setCashfreeSession(cf)
+          setCashfreeStatus(cf.order_status || 'ACTIVE')
+          setYoupiSession(null)
+          setYoupiNotice('')
+          setStep('upi_waiting')
+          try {
+            await openCashfreeModal(cf.payment_session_id, cf.mode)
+            const st = await getCashfreeOrderStatus(cf.order_id)
+            setCashfreeStatus(st.order_status || '')
+            if (st.paid) {
+              await finalizeCashfreeOrder(orderPayload, st)
+            }
+          } catch (_) {}
+          return
+        } catch (cfErr) {
+          setCashfreeSession(null)
+          setCashfreeStatus('')
+        }
+
+        // 2. Fallback to YouPI-PG
         try {
           const yp = await createYoupiPayment({
             orderId: tempRef,
@@ -525,8 +561,56 @@ export default function Checkout() {
     return () => { active = false; clearInterval(timer) }
   }, [step, youpiSession, pendingDraft])
 
+  async function finalizeCashfreeOrder(draft, cfData) {
+    if (youpiFinalizingRef.current || !draft) return
+    youpiFinalizingRef.current = true
+    try {
+      setPlacing(true)
+      const order = await placeOrder({
+        ...draft,
+        paymentMethod: 'UPI',
+        paymentStatus: 'SUCCESS',
+        paymentCollectedVia: 'CASHFREE',
+        cashfreeOrderId: cfData.order_id,
+        cfOrderId: cfData.cf_order_id || null,
+        bankReference: cfData.bank_reference || null
+      })
+      if (user?.uid) {
+        await addDoc(collection(db, `scratchCards/${user.uid}/cards`), {
+          orderId: order.id, status: 'unscratched', createdAt: serverTimestamp()
+        }).catch(() => {})
+      }
+      clearCart()
+      navigate(`/orders/${order.id}`)
+    } catch (err) {
+      youpiFinalizingRef.current = false
+      setError('Order creation error: ' + err.message)
+      setPlacing(false)
+    }
+  }
+
   async function handleConfirmUpiPaid() {
     if (!pendingOrder || !pendingDraft) return
+
+    // If Cashfree session is active, verify strictly via Cashfree API
+    if (cashfreeSession?.order_id) {
+      try {
+        setPlacing(true)
+        setError(null)
+        const st = await getCashfreeOrderStatus(cashfreeSession.order_id)
+        setCashfreeStatus(st.order_status || '')
+        if (st.paid) {
+          await finalizeCashfreeOrder(pendingDraft, st)
+          return
+        }
+        setError(`Cashfree payment abhi complete nahi hui (Status: ${st.order_status || 'ACTIVE'}). Pehle payment complete karein!`)
+      } catch (err) {
+        setError('Cashfree status check failed: ' + err.message)
+      } finally {
+        setPlacing(false)
+      }
+      return
+    }
 
     // If YouPI-PG session is active, verify strictly via YouPI-PG API
     if (youpiSession?.paymentId) {
@@ -628,6 +712,8 @@ export default function Checkout() {
     setYoupiSession(null)
     setYoupiStatus('')
     setYoupiNotice('')
+    setCashfreeSession(null)
+    setCashfreeStatus('')
     setPendingOrder(null)
     setPendingDraft(null)
     setUpiUtr('')
@@ -1099,7 +1185,68 @@ export default function Checkout() {
       {/* ========== STEP 3: UPI WAITING & REDIRECT SCREEN ========== */}
       {step === 'upi_waiting' && pendingOrder && upiLinks && (
         <div className="space-y-4 animate-in fade-in">
-          {youpiSession?.checkoutUrl ? (
+          {cashfreeSession?.payment_session_id ? (
+            <div className="bg-white rounded-2xl border border-emerald-200 p-5 text-center space-y-4 shadow-sm">
+              <div className="w-14 h-14 bg-emerald-50 text-forest rounded-full flex items-center justify-center text-2xl mx-auto">
+                💳
+              </div>
+              <div>
+                <h3 className="text-lg font-extrabold text-ink">
+                  Cashfree Secure Payment — ₹{Number(grandTotal || 0).toFixed(0)}
+                </h3>
+                <p className="text-xs text-ink/60 mt-0.5">
+                  Order Ref #{cashfreeSession.order_id} · Status: <strong className="text-forest">{cashfreeStatus || 'ACTIVE'}</strong>
+                </p>
+              </div>
+
+              {error && <p className="text-red-600 text-sm bg-red-50 p-2.5 rounded-lg border border-red-200">{error}</p>}
+
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      setError(null)
+                      await openCashfreeModal(cashfreeSession.payment_session_id, cashfreeSession.mode)
+                      const st = await getCashfreeOrderStatus(cashfreeSession.order_id)
+                      setCashfreeStatus(st.order_status || '')
+                      if (st.paid) await finalizeCashfreeOrder(pendingDraft, st)
+                    } catch (e) {
+                      setError(e.message)
+                    }
+                  }}
+                  disabled={placing}
+                  className="w-full bg-forest text-cream font-bold py-3.5 px-4 rounded-xl shadow-md text-sm hover:opacity-95 disabled:opacity-50"
+                >
+                  💳 Open Cashfree Payment Window
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmUpiPaid}
+                  disabled={placing}
+                  className="w-full bg-emerald-600 text-white font-bold py-3 px-4 rounded-xl shadow-sm text-sm hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {placing ? 'Verifying Payment...' : '🔄 Verify Cashfree Payment & Place Order'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSwitchToCod}
+                  disabled={placing}
+                  className="w-full bg-white border border-forest text-forest font-semibold py-2.5 px-4 rounded-xl text-xs hover:bg-forest/5"
+                >
+                  💵 Pay Cash on Delivery (COD) Instead
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelPendingOrder}
+                  disabled={placing}
+                  className="w-full text-center text-xs text-red-500 hover:text-red-700 py-1"
+                >
+                  ✕ Cancel &amp; change payment method
+                </button>
+              </div>
+            </div>
+          ) : youpiSession?.checkoutUrl ? (
             <div className="bg-white rounded-2xl border border-emerald-200 p-4 sm:p-5 text-center space-y-3 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-left">

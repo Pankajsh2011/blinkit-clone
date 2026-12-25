@@ -3,6 +3,7 @@ const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const { router: smsRoutes } = require('./routes/smsRoutes');
+const { router: cashfreeRoutes } = require('./routes/cashfreeRoutes');
 
 function createApp() {
   const app = express();
@@ -10,6 +11,7 @@ function createApp() {
   app.use(express.json());
   app.use(express.static(path.join(__dirname, '..', 'public')));
   app.use('/api', smsRoutes);
+  app.use('/api', cashfreeRoutes);
   return app;
 }
 
