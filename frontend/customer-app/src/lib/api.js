@@ -72,10 +72,25 @@ export async function getProducts(categoryId = null, search = '', darkStoreId = 
     return { id: d.id, ...data, stockQuantity, inStock, _storeDist: storeDist }
   })
 
-  // Deduplicate same products across multiple vendors by normalized name (nearest in-stock vendor wins)
+  // Deduplicate same products across multiple vendors by normalized name + unit (nearest in-stock vendor wins)
+  const normalizeProductKey = (name, unit) => {
+    const cleanName = String(name || '')
+      .toLowerCase()
+      .replace(/\(.*?\)/g, ' ') // strip parenthetical aliases like "(Tamatar)" or "(1 kg)"
+      .replace(/\b(fresh|organic|local|desi|hybrid|farm)\b/g, ' ')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/s$/, '') // simple singularize ("tomatoes" -> "tomatoe", "apples" -> "apple")
+    const cleanUnit = String(unit || '')
+      .toLowerCase()
+      .replace(/\s+/g, '')
+    return `${cleanName}::${cleanUnit}`
+  }
+
   const dedupedMap = new Map()
   for (const p of products) {
-    const normKey = (p.name || '').trim().toLowerCase().replace(/\s+/g, ' ')
+    const normKey = p.masterProductId || normalizeProductKey(p.name, p.unit)
     const existing = dedupedMap.get(normKey)
     if (!existing) {
       dedupedMap.set(normKey, p)

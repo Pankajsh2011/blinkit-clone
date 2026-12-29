@@ -53,8 +53,8 @@ export default function Home() {
 
   const customerApkUrl = storeSettings?.customerApkUrl || 'https://github.com/Pankajsh2011/blinkit-clone/releases/latest/download/FreshTokry-Customer.apk'
   const partnerApkUrl = storeSettings?.partnerApkUrl || 'https://github.com/Pankajsh2011/blinkit-clone/releases/latest/download/FreshTokry-Partner.apk'
-  const customerIosUrl = storeSettings?.customerIosUrl || 'https://github.com/Pankajsh2011/blinkit-clone/releases/latest/download/FreshTokry-Customer.ipa'
-  const partnerIosUrl = storeSettings?.partnerIosUrl || 'https://github.com/Pankajsh2011/blinkit-clone/releases/latest/download/FreshTokry-Partner.ipa'
+  const customerIosUrl = storeSettings?.customerIosUrl || ''
+  const partnerIosUrl = storeSettings?.partnerIosUrl || ''
 
   useEffect(() => {
     getCategories().then((cats) => {
@@ -371,10 +371,10 @@ export default function Home() {
             </div>
 
             <div className="bg-slate-50 border border-ink/10 rounded-xl p-4 space-y-2 text-xs text-ink/80">
-              <p className="font-bold text-forest text-sm">Option 1: Instant iPhone App Install (Recommended)</p>
-              <p>1. Open <strong>{iosModalApp.webUrl.replace('https://', '')}</strong> in <strong>Safari</strong> on your iPhone.</p>
-              <p>2. Tap the <strong>Share (⬆️)</strong> button at the bottom of Safari.</p>
-              <p>3. Tap <strong>&ldquo;Add to Home Screen&rdquo;</strong> → <strong>Add</strong>. It installs just like a native iOS app!</p>
+              <p className="font-bold text-forest text-sm">iPhone / iPad App Install (Safari)</p>
+              <p>1. Open <strong>{iosModalApp.webUrl.replace('https://', '')}</strong> in <strong>Safari</strong> on your iPhone (not Chrome/WhatsApp).</p>
+              <p>2. Tap the <strong>Share (⬆️)</strong> icon at the bottom of Safari.</p>
+              <p>3. Tap <strong>&ldquo;Add to Home Screen&rdquo;</strong> → <strong>Add</strong>. It installs as a full-screen iOS app!</p>
             </div>
 
             <div className="flex flex-col gap-2">
@@ -386,14 +386,26 @@ export default function Home() {
               >
                 Open {iosModalApp.webUrl.replace('https://', '')} in Safari ↗
               </a>
-              <a
-                href={iosModalApp.ipaUrl}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={() => {
+                  if (navigator.clipboard) navigator.clipboard.writeText(iosModalApp.webUrl)
+                  alert('Link copied! Paste in iPhone Safari and tap Share -> Add to Home Screen.')
+                }}
                 className="w-full bg-slate-100 hover:bg-slate-200 text-ink font-semibold text-xs py-2.5 rounded-xl text-center"
               >
-                🍎 Download iOS (.ipa) Build / App Store Link ↗
-              </a>
+                📋 Copy iPhone Safari Link
+              </button>
+              {iosModalApp.ipaUrl && (
+                <a
+                  href={iosModalApp.ipaUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full bg-slate-100 hover:bg-slate-200 text-ink font-semibold text-xs py-2.5 rounded-xl text-center"
+                >
+                  🍎 Download iOS App Store / IPA ↗
+                </a>
+              )}
             </div>
           </div>
         </div>

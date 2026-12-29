@@ -45,5 +45,11 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>FreshTokry Admin needs camera access to capture product images.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>FreshTokry Admin needs photo library access to upload product images.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

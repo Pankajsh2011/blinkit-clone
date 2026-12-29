@@ -48,25 +48,19 @@ export default function Products({ user }) {
     if (!file) return
     setUploading(true)
     setError(null)
-
-    const reader = new FileReader()
-    reader.onload = async (event) => {
-      const dataUrl = event.target.result
-      setForm((prev) => ({ ...prev, image_url: dataUrl }))
-      try {
-        const cloudUrl = await Promise.race([
-          uploadProductImage(file),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('Storage timeout')), 4000))
-        ])
-        if (cloudUrl) {
-          setForm((prev) => ({ ...prev, image_url: cloudUrl }))
-        }
-      } catch (err) {
-      } finally {
-        setUploading(false)
+    try {
+      const cloudUrl = await Promise.race([
+        uploadProductImage(file),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Image upload timed out. Check your internet connection and retry.')), 15000))
+      ])
+      if (cloudUrl) {
+        setForm((prev) => ({ ...prev, image_url: cloudUrl }))
       }
+    } catch (err) {
+      setError(err.message || 'Failed to upload product image.')
+    } finally {
+      setUploading(false)
     }
-    reader.readAsDataURL(file)
   }
 
   function startEdit(p) {
@@ -194,29 +188,31 @@ export default function Products({ user }) {
       header: true,
       skipEmptyLines: true,
       complete: async (results) => {
+        const validRows = results.data.filter((row) => row.name && row.selling_price)
         let count = 0
-        for (const row of results.data) {
-          if (!row.name || !row.selling_price) continue
-          
-          let catId = ''
-          if (row.category_name) {
-             const c = categories.find(cat => cat.name.toLowerCase() === row.category_name.toLowerCase())
-             if (c) catId = c.id
-          }
-
-          try {
-            await createProduct({
-              name: row.name,
-              category_id: catId,
-              unit: row.unit || '1 pc',
-              mrp: parseFloat(row.mrp) || parseFloat(row.selling_price),
-              selling_price: parseFloat(row.selling_price),
-              description: row.description || '',
-              image_url: row.image_url || '',
-              ...(isVendor && vendorStoreId ? { storeId: vendorStoreId } : {})
+        const BATCH_SIZE = 10
+        for (let i = 0; i < validRows.length; i += BATCH_SIZE) {
+          const chunk = validRows.slice(i, i + BATCH_SIZE)
+          const settled = await Promise.allSettled(
+            chunk.map((row) => {
+              let catId = ''
+              if (row.category_name) {
+                const c = categories.find((cat) => cat.name.toLowerCase() === row.category_name.toLowerCase())
+                if (c) catId = c.id
+              }
+              return createProduct({
+                name: row.name,
+                category_id: catId,
+                unit: row.unit || '1 pc',
+                mrp: parseFloat(row.mrp) || parseFloat(row.selling_price),
+                selling_price: parseFloat(row.selling_price),
+                description: row.description || '',
+                image_url: row.image_url || '',
+                ...(isVendor && vendorStoreId ? { storeId: vendorStoreId } : {})
+              })
             })
-            count++
-          } catch(err) { console.error(err) }
+          )
+          count += settled.filter((r) => r.status === 'fulfilled').length
         }
         alert(`Successfully uploaded ${count} products!`)
         load()

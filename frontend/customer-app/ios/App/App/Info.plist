@@ -66,5 +66,13 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>FreshTokry uses your location to find the nearest vegetable &amp; grocery store and deliver accurately.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>FreshTokry needs camera access to capture photos for support or profile.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>FreshTokry needs photo library access to upload images.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

@@ -1026,20 +1026,69 @@ export async function deleteOrder(orderId) {
   return { success: true }
 }
 
-// ── Image Upload (Check 13: strict MIME + size + sanitized filename) ──
+// ── Client-side image compression for fast mobile/web product uploads ──
+async function compressImageFile(file, maxDim = 600, quality = 0.78) {
+  if (typeof document === 'undefined' || !file.type.startsWith('image/') || file.type === 'image/gif') {
+    return { blob: file, contentType: file.type, ext: (file.name || 'img.png').split('.').pop(), dataUrl: null }
+  }
+  try {
+    const bitmap = await createImageBitmap(file)
+    let { width, height } = bitmap
+    if (width > maxDim || height > maxDim) {
+      if (width >= height) {
+        height = Math.round((height * maxDim) / width)
+        width = maxDim
+      } else {
+        width = Math.round((width * maxDim) / height)
+        height = maxDim
+      }
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close?.()
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.76)
+    const blob = await new Promise((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/webp', quality)
+    )
+    if (blob && blob.size < file.size) {
+      return { blob, contentType: 'image/webp', ext: 'webp', dataUrl }
+    }
+    return { blob: file, contentType: file.type, ext: (file.name || 'img.jpg').split('.').pop(), dataUrl }
+  } catch {
+    // Fallback to original file if canvas compression is unsupported
+  }
+  return { blob: file, contentType: file.type, ext: (file.name || 'img.jpg').split('.').pop(), dataUrl: null }
+}
+
+// ── Image Upload (Fast compression + 4s Storage upload with instant DataURL fallback) ──
 export async function uploadProductImage(file) {
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
   if (!file || !allowedTypes.includes(file.type)) {
     throw new Error('Only JPG, PNG, WEBP, or GIF images are allowed.')
   }
-  if (file.size > 5 * 1024 * 1024) {
-    throw new Error('Image size must be 5 MB or less.')
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Image size must be 10 MB or less.')
   }
-  const safeName = String(file.name || 'image.png').replace(/[^a-zA-Z0-9._-]/g, '_')
-  const filename = `${Date.now()}_${safeName}`
+  const { blob, contentType, ext, dataUrl } = await compressImageFile(file)
+  const baseName = String(file.name || 'image').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '_')
+  const filename = `${Date.now()}_${baseName}.${ext}`
   const storageRef = ref(storage, `products/${filename}`)
-  await uploadBytes(storageRef, file, { contentType: file.type })
-  return getDownloadURL(storageRef)
+  try {
+    const url = await Promise.race([
+      uploadBytes(storageRef, blob, { contentType }).then(() => getDownloadURL(storageRef)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('storage-timeout')), 4000))
+    ])
+    return url
+  } catch (err) {
+    if (dataUrl && dataUrl.length < 700000) {
+      return dataUrl
+    }
+    throw err
+  }
 }
 
 export const api = {
