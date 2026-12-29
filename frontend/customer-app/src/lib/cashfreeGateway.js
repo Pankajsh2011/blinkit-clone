@@ -38,39 +38,57 @@ export function loadCashfreeSdk() {
 
 export async function createCashfreeOrder({ orderId, amount, customer = {}, returnUrl = '', note = 'FreshTokry Order' }) {
   const baseUrl = await getBackendUrl()
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 30000)
-  try {
-    const res = await fetch(`${baseUrl}/api/cashfree/create-order`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: ctrl.signal,
-      body: JSON.stringify({
-        order_id: orderId,
-        order_amount: Number(amount || 0).toFixed(2),
-        order_currency: 'INR',
-        customer_details: {
-          customer_id: customer.id || undefined,
-          customer_phone: customer.phone || '9999999999',
-          customer_email: customer.email || undefined,
-          customer_name: customer.name || 'FreshTokry Customer'
-        },
-        order_meta: {
-          return_url: returnUrl || `${window.location.origin}/checkout?cf_order_id={order_id}`
-        },
-        order_note: note
+  const safeOrigin = (window.location.origin && !/localhost|127\.0\.0\.1/i.test(window.location.origin))
+    ? window.location.origin
+    : 'https://freshtokry.com'
+  const finalReturnUrl = (returnUrl && !/localhost|127\.0\.0\.1/i.test(returnUrl))
+    ? returnUrl
+    : `${safeOrigin}/checkout?cf_order_id={order_id}`
+
+  let lastErr = null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 35000)
+    try {
+      const res = await fetch(`${baseUrl}/api/cashfree/create-order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          order_id: orderId,
+          order_amount: Number(amount || 0).toFixed(2),
+          order_currency: 'INR',
+          customer_details: {
+            customer_id: customer.id || undefined,
+            customer_phone: customer.phone || '9999999999',
+            customer_email: customer.email || undefined,
+            customer_name: customer.name || 'FreshTokry Customer'
+          },
+          order_meta: {
+            return_url: finalReturnUrl
+          },
+          order_note: note
+        })
       })
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.success === false) {
-      const err = new Error(data.error || 'Cashfree order creation failed')
-      err.code = data.code
-      throw err
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data.success === false) {
+        const err = new Error(data.error || 'Cashfree order creation failed')
+        err.code = data.code
+        throw err
+      }
+      return data
+    } catch (e) {
+      lastErr = e
+      if (e.name === 'AbortError' || /network|fetch/i.test(e.message || '')) {
+        await new Promise((r) => setTimeout(r, 2000))
+        continue
+      }
+      throw e
+    } finally {
+      clearTimeout(timer)
     }
-    return data
-  } finally {
-    clearTimeout(timer)
   }
+  throw lastErr || new Error('Cashfree connection failed')
 }
 
 export async function getCashfreeOrderStatus(orderId) {

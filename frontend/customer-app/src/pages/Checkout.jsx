@@ -434,36 +434,7 @@ export default function Checkout() {
         } catch (cfErr) {
           setCashfreeSession(null)
           setCashfreeStatus('')
-        }
-
-        // 2. Fallback to YouPI-PG
-        try {
-          const yp = await createYoupiPayment({
-            orderId: tempRef,
-            amount: grandTotal,
-            customer: {
-              name: userProfile?.name || 'FreshTokry Customer',
-              email: email || undefined,
-              phoneNumber: mobile
-            },
-            description: `FreshTokry Order #${tempRef}`
-          })
-          setYoupiSession(yp)
-          setYoupiStatus(yp.status || 'INITIATED')
-          setYoupiNotice('')
-          setStep('upi_waiting')
-          return
-        } catch (ypErr) {
-          setYoupiSession(null)
-          setYoupiStatus('')
-          setYoupiNotice(`YouPI-PG (${ypErr.message}) — Direct UPI + 12-digit UTR verification active hai.`)
-          setStep('upi_waiting')
-          const targetUrl = getSelectedAppUrl(upiApp, tempRef)
-          try {
-            window.location.href = targetUrl
-          } catch (e) {
-            console.warn('Auto redirect failed, user can tap manual button:', e)
-          }
+          setError(`Cashfree Payment Error: ${cfErr.message}. Dobara try karein ya Cash on Delivery chunein.`)
           return
         }
       }
