@@ -14,23 +14,39 @@ async function send({ to, message }) {
   }
 
   const endpoint = baseUrl.endsWith('/v1/messages') ? baseUrl : `${baseUrl}/v1/messages`;
-  const simSlot = process.env.OPENSMS_SIM ? Number(process.env.OPENSMS_SIM) : undefined;
+  const configuredSlot = process.env.OPENSMS_SIM !== undefined && process.env.OPENSMS_SIM !== ''
+    ? Number(process.env.OPENSMS_SIM)
+    : undefined;
 
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-      'ngrok-skip-browser-warning': 'true',
-      'User-Agent': 'FreshTokry-Gateway/1.0',
-      'Idempotency-Key': `ft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-    },
-    body: JSON.stringify({
-      to,
-      message,
-      ...(Number.isFinite(simSlot) ? { simSlot } : {}),
-    }),
-  });
+  async function postSms(slotOverride) {
+    return fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+        'ngrok-skip-browser-warning': 'true',
+        'User-Agent': 'FreshTokry-Gateway/1.0',
+        'Idempotency-Key': `ft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      },
+      body: JSON.stringify({
+        to,
+        message,
+        ...(Number.isFinite(slotOverride) ? { slot: slotOverride } : {}),
+      }),
+    });
+  }
+
+  let response = await postSms(configuredSlot);
+  if (!response.ok && !Number.isFinite(configuredSlot)) {
+    // Fallback explicitly to slot 0 then slot 1 if auto turn-taking hits a paused SIM
+    for (const fallbackSlot of [0, 1]) {
+      const retryRes = await postSms(fallbackSlot);
+      if (retryRes.ok) {
+        response = retryRes;
+        break;
+      }
+    }
+  }
 
   if (!response.ok) {
     const body = await response.text().catch(() => '');
