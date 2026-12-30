@@ -1,11 +1,13 @@
 const mockProvider = require('./mockProvider');
 const androidGatewayProvider = require('./androidGatewayProvider');
 const textbeltProvider = require('./textbeltProvider');
+const opensmsProvider = require('./opensmsProvider');
 
 const PROVIDERS = {
   mock: mockProvider,
   'android-gateway': androidGatewayProvider,
   textbelt: textbeltProvider,
+  opensms: opensmsProvider,
 };
 
 function getProvider(overrideName) {
