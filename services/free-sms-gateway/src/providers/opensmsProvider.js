@@ -21,6 +21,8 @@ async function send({ to, message }) {
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
+      'ngrok-skip-browser-warning': 'true',
+      'User-Agent': 'FreshTokry-Gateway/1.0',
       'Idempotency-Key': `ft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
     },
     body: JSON.stringify({
