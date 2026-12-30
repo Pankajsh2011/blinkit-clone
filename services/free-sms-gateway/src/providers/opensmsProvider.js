@@ -39,9 +39,10 @@ async function send({ to, message }) {
 
   const data = await response.json().catch(() => ({}));
   return {
+    success: true,
     provider: 'opensms',
-    id: data.id || data.messageId || null,
-    status: data.status || 'sent',
+    id: data.operationId || data.id || data.messageId || null,
+    status: data.status || 'QUEUED',
     raw: data,
   };
 }
