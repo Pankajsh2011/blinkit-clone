@@ -113,7 +113,7 @@ router.post('/otp/send', async (req, res) => {
     }
 
     const { code, expiresAt } = generateOtp(otpKey);
-    const message = `${appName}: Your verification code is ${code}. Valid for 5 minutes.`;
+    const message = `${appName} login code: ${code} (valid 5 min)`;
 
     const withTimeout = (promise, ms, label) =>
       Promise.race([
